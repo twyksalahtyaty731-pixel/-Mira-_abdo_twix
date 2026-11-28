@@ -17,8 +17,8 @@
     },
     "61596184286688": {
         "level": 4,
-        "xp": 236,
-        "points": 0,
+        "xp": 312,
+        "points": 61,
         "rank": "مبتدئ ✨",
         "inventory": [],
         "lastDaily": 1795882413414,
@@ -470,9 +470,9 @@
         "lastDaily": 0
     },
     "61596490508084": {
-        "level": 1,
-        "xp": 95,
-        "points": 100,
+        "level": 2,
+        "xp": 6,
+        "points": 150,
         "rank": "مبتدئ ✨",
         "inventory": [],
         "lastDaily": 0
@@ -503,7 +503,7 @@
     },
     "100081948980908": {
         "level": 1,
-        "xp": 13,
+        "xp": 24,
         "points": 100,
         "rank": "مبتدئ ✨",
         "inventory": [],
@@ -575,7 +575,7 @@
     },
     "61595705125663": {
         "level": 2,
-        "xp": 84,
+        "xp": 96,
         "points": 150,
         "rank": "مبتدئ ✨",
         "inventory": [],
@@ -640,6 +640,14 @@
     "61583929467520": {
         "level": 1,
         "xp": 5,
+        "points": 100,
+        "rank": "مبتدئ ✨",
+        "inventory": [],
+        "lastDaily": 0
+    },
+    "100087424362723": {
+        "level": 1,
+        "xp": 9,
         "points": 100,
         "rank": "مبتدئ ✨",
         "inventory": [],
