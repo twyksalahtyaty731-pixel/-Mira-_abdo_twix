@@ -82,6 +82,7 @@ const SUB = {
     'توزيع': 'alloc', 'وزع': 'alloc',
     'ظلال': 'shadows', 'الظلال': 'shadows',
     'متجر': 'shop', 'شراء': 'buy', 'جرعة': 'potion', 'علاج': 'heal', 'مال': 'money',
+    'شفاء': 'cure', 'شفا': 'cure', 'اشفاء': 'cure', 'شفاف': 'cure', 'اشفا': 'cure', 'داوي': 'cure',
     'ترتيب': 'top', 'توب': 'top', 'مساعدة': 'help', 'اوامر': 'help'
 };
 
@@ -285,15 +286,25 @@ module.exports.run = async ctx => {
 module.exports.onMessage = async ({ api, event, helpers, deco, cfg, states }) => {
     if (event.type !== 'message_reply' || !event.messageReply || !event.messageReply.messageID) return false;
     const key = String(event.messageReply.messageID);
-    const sess = sessions.get(key);
-    if (!sess) return false;
-    if (Date.now() - sess.at > SESSION_TTL) { sessions.delete(key); return false; }
+    let sess = sessions.get(key);
+    if (sess && Date.now() - sess.at > SESSION_TTL) { sessions.delete(key); sess = null; }
+
+    // بعد إعادة تشغيل البوت أو مرور وقت طويل تضيع الجلسات من الذاكرة، فنتعرّف على رسالة اللعبة من نصّها نفسه
+    if (!sess) {
+        const rb = event.messageReply;
+        let botID = '';
+        try { botID = String(api.getCurrentUserID()); } catch (e) { /* تجاهل */ }
+        const body = String(rb.body || '').replace(/[\u064B-\u0652]/g, '');
+        if (!botID || String(rb.senderID || '') !== botID || !/↩️ رد |\[0\] القائمة الرئيسية/.test(body)) return false;
+        const c = /رد بحرف الرتبة/.test(body) ? 'gate' : /رد برقم الاحصائية|رد برقم الإحصائية/.test(body) ? 'alloc' : /رد برقم الغرض/.test(body) ? 'shop' : 'main';
+        sess = { uid: String(event.senderID), tid: String(event.threadID), ctx: c, at: Date.now() };
+    }
     if (String(event.threadID) !== sess.tid || String(event.senderID) !== sess.uid) return false;
     const words = toLatin(event.body).trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return false;
+    if (!words.length || words.length > 4) return false;
     const route = routeReply(sess.ctx, words);
-    if (!route) return false;
-    await execute({ api, event, helpers, deco, cfg, states }, route.sub, route.args, sess.ctx);
+    // ردّ غير مفهوم على قائمة اللعبة: نرد بتنبيه بدل الصمت (فلا يظن اللاعب أن البوت علق)
+    await execute({ api, event, helpers, deco, cfg, states }, route ? route.sub : null, route ? route.args : words, sess.ctx);
     return true;
 };
 
@@ -325,7 +336,8 @@ async function execute(ctx, sub, args, sc) {
     const err = text => send(deco.errorBox(text), sc);      // الخطأ يبقيك في نفس القائمة لتعيد المحاولة
     const ok = (text, menu) => send(deco.success(text), menu);
 
-    if (sub === null) return err(`أمر غير معروف. اكتب ${prefix}ديماس مساعدة`);
+    if (sub === 'cure') sub = u.potions > 0 ? 'potion' : 'heal';   // «شفاء»: جرعة إن وُجدت وإلا علاج كامل
+    if (sub === null) return err(`لم أفهم ردّك. أرسل رقماً من القائمة، أو اكتب ${prefix}ديماس مساعدة`);
 
     if (isNew) {
         save(db);
