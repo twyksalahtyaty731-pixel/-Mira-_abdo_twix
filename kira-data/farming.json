@@ -1,32 +1,24 @@
 {
   "61596184286688": {
-    "level": 8,
-    "xp": 404,
+    "level": 9,
+    "xp": 214,
     "toolLevel": 2,
     "field": [
       {
         "crop": "corn",
-        "plantedAt": 1795953117549
+        "plantedAt": 1795965429501
       },
       {
         "crop": "corn",
-        "plantedAt": 1795953119768
+        "plantedAt": 1795965435006
       },
       {
         "crop": "corn",
-        "plantedAt": 1795953121961
-      },
-      {
-        "crop": "corn",
-        "plantedAt": 1795953123931
-      },
-      {
-        "crop": "corn",
-        "plantedAt": 1795953125979
+        "plantedAt": 1795965438285
       }
     ],
-    "totalEarned": 33065,
-    "totalHarvests": 40
+    "totalEarned": 38447,
+    "totalHarvests": 45
   },
   "61595522514650": {
     "level": 2,
