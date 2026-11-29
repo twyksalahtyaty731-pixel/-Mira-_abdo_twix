@@ -3,7 +3,28 @@
     "level": 8,
     "xp": 404,
     "toolLevel": 2,
-    "field": [],
+    "field": [
+      {
+        "crop": "corn",
+        "plantedAt": 1795953117549
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795953119768
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795953121961
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795953123931
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795953125979
+      }
+    ],
     "totalEarned": 33065,
     "totalHarvests": 40
   },
