@@ -3,7 +3,40 @@
     "level": 5,
     "xp": 116,
     "toolLevel": 0,
-    "field": [],
+    "field": [
+      {
+        "crop": "corn",
+        "plantedAt": 1795933582007
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933588019
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933590146
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933592564
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933594679
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933596994
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933599153
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933601428
+      }
+    ],
     "totalEarned": 7934,
     "totalHarvests": 16
   },
@@ -32,7 +65,40 @@
     "level": 5,
     "xp": 104,
     "toolLevel": 0,
-    "field": [],
+    "field": [
+      {
+        "crop": "corn",
+        "plantedAt": 1795933325839
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933328584
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933331595
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933334201
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933336735
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933338894
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933341243
+      },
+      {
+        "crop": "corn",
+        "plantedAt": 1795933343582
+      }
+    ],
     "totalEarned": 7337,
     "totalHarvests": 16
   }
