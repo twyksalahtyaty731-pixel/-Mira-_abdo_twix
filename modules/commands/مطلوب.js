@@ -159,7 +159,7 @@ module.exports.run = async ({ api, event, args = [], helpers }) => {
         fs.writeFileSync(file, cv.toBuffer('image/png'));
 
         const charge = CHARGES[Math.floor(Math.random() * CHARGES.length)];
-        const body = `${HEAD}\n\nالمطلوب للعدالة: ${name}\nالتهمة: ${charge}\nالمكافأة: مليون 💰 (وهمية للمرح 😄)`;
+        const body = `${HEAD}\n\nالمطلوب للعدالة: ${name}\nالتهمة: ${charge}\nالمكافأة: مليون 💰 `;
         const idx = body.indexOf(name);
         const msg = { body, attachment: fs.createReadStream(file), mentions: idx >= 0 ? [{ tag: name, id: targetID, fromIndex: idx }] : [] };
         await new Promise((resolve) => { try { api.sendMessage(msg, threadID, () => { cleanup(); resolve(); }, messageID); } catch (e) { cleanup(); resolve(); } });
