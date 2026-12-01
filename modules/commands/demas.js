@@ -295,7 +295,7 @@ module.exports.onMessage = async ({ api, event, helpers, deco, cfg, states }) =>
         let botID = '';
         try { botID = String(api.getCurrentUserID()); } catch (e) { /* تجاهل */ }
         const body = String(rb.body || '').replace(/[\u064B-\u0652]/g, '');
-        if (!botID || String(rb.senderID || '') !== botID || !/↩️ رد |\[0\] القائمة الرئيسية/.test(body)) return false;
+        if (!botID || String(rb.senderID || '') !== botID || !/↩️ رد على هذه الرسالة برقم|↩️ رد بحرف الرتبة|↩️ رد برقم الاحصائية|↩️ رد برقم الإحصائية|↩️ رد برقم الغرض/.test(body)) return false;
         const c = /رد بحرف الرتبة/.test(body) ? 'gate' : /رد برقم الاحصائية|رد برقم الإحصائية/.test(body) ? 'alloc' : /رد برقم الغرض/.test(body) ? 'shop' : 'main';
         sess = { uid: String(event.senderID), tid: String(event.threadID), ctx: c, at: Date.now() };
     }
