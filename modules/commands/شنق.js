@@ -1,13 +1,13 @@
 const axios = require("axios");
 const fs = require("fs-extra");
 const path = require("path");
-const jimp = require("jimp");
+const { createCanvas, loadImage } = require("@napi-rs/canvas");
 
 module.exports.config = {
   name: "شنق",
   version: "3.2.0",
   hasPermssion: 0,
-  credits: "تويكس ",
+  credits: "تويكس",
   description: "شنق شخص ما (يدعم المنشن، الأيدي، والرد)",
   commandCategory: "fun",
   usages: "شنق [@منشن/ID/رد]",
@@ -16,33 +16,42 @@ module.exports.config = {
     "axios": "",
     "fs-extra": "",
     "path": "",
-    "jimp": ""
+    "@napi-rs/canvas": ""
   }
 };
 
+// دالة الحذف عند التفاعل بـ 😡
 module.exports.handleEvent = async function({ api, event }) {
-  const { messageID, reaction, messageReply } = event;
-  // حذف الرسالة عند التفاعل بـ 😡 من قبل أي مستخدم
-  if (reaction === "😡" && messageReply?.senderID === api.getCurrentUserID()) {
-    return api.unsendMessage(messageReply.messageID);
-  }
+    if (event.type === "message_reaction" && event.reaction === "😡") {
+        // محاولة حذف الرسالة (إذا لم تكن رسالة البوت ستفشل العملية بصمت)
+        api.unsendMessage(event.messageID, (err) => {
+            // تجاهل الخطأ إذا لم تكن الرسالة تابعة للبوت
+        });
+    }
 };
 
-async function circle(image) {
-  const img = await jimp.read(image);
-  img.circle();
-  return await img.getBufferAsync("image/png");
+// دالة قص الصورة على شكل دائرة
+async function getCircleAvatar(avatarBuffer, size) {
+    const img = await loadImage(avatarBuffer);
+    const canvas = createCanvas(size, size);
+    const ctx = canvas.getContext('2d');
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(img, 0, 0, size, size);
+    return canvas;
 }
 
-module.exports.run = async function({ api, event, args, Users, Threads, Currencies, models }) {
-  const { threadID, messageID, senderID, mentions, type, messageReply } = event;
-  const cacheDir = path.join(__dirname, "cache", "canvas");
+module.exports.run = async function({ api, event, args, helpers }) {
+  const { threadID, messageID, senderID, mentions, messageReply } = event;
+  const cacheDir = path.join(__dirname, "..", "..", "cache", "canvas");
   if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
 
   let targetID;
-  if (Object.keys(mentions).length > 0) {
+  if (mentions && Object.keys(mentions).length > 0) {
     targetID = Object.keys(mentions)[0];
-  } else if (type === "message_reply") {
+  } else if (messageReply) {
     targetID = messageReply.senderID;
   } else if (args[0] && !isNaN(args[0])) {
     targetID = args[0];
@@ -52,15 +61,20 @@ module.exports.run = async function({ api, event, args, Users, Threads, Currenci
     return api.sendMessage("⌬ ━━ ⋆ 𝙈𝙄𝙍𝘼 ⋆ FUN ━━ ⌬\n\nعليك عمل منشن، أو رد، أو كتابة الأيدي لمن تريد شنقه", threadID, messageID);
   }
 
+  if (targetID === senderID) {
+    return api.sendMessage("⌬ ━━ ⋆ 𝙈𝙄𝙍𝘼 ⋆ FUN ━━ ⌬\n\nلا يمكنك شنق نفسك!", threadID, messageID);
+  }
+
   const pathImg = path.join(cacheDir, `hang_${senderID}_${targetID}.png`);
   const avatarOnePath = path.join(cacheDir, `avt_${senderID}.png`);
   const avatarTwoPath = path.join(cacheDir, `avt_${targetID}.png`);
   const backgroundPath = path.join(cacheDir, "hang_bg.png");
 
   try {
+    // استخدام الدالة المساعدة الخاصة بإطار عملك
     const [senderName, targetName] = await Promise.all([
-      Users.getNameUser(senderID),
-      Users.getNameUser(targetID)
+      helpers.getName(api, senderID),
+      helpers.getName(api, targetID)
     ]);
 
     // جلب الخلفية (قالب المشنقة)
@@ -78,15 +92,21 @@ module.exports.run = async function({ api, event, args, Users, Threads, Currenci
 
     await Promise.all([getAvt(senderID, avatarOnePath), getAvt(targetID, avatarTwoPath)]);
 
-    const baseImage = await jimp.read(backgroundPath);
-    const circleOne = await jimp.read(await circle(avatarOnePath)); // الشخص الذي ينفذ الشنق
-    const circleTwo = await jimp.read(await circle(avatarTwoPath)); // الشخص المشنوق
+    // رسم الصورة باستخدام @napi-rs/canvas
+    const background = await loadImage(backgroundPath);
+    const canvas = createCanvas(background.width, background.height);
+    const ctx = canvas.getContext('2d');
 
-    // ضبط الإحداثيات لتناسب صورة المشنقة
-    // تم إخفاء صورة الشانق بعيداً أو تصغيرها وتركيز الصورة على المشنوق حسب القالب
-    baseImage.composite(circleTwo.resize(118, 118), 350, 80);
+    ctx.drawImage(background, 0, 0, canvas.width, canvas.height);
 
-    const buffer = await baseImage.getBufferAsync("image/png");
+    // إعداد صورة الشخص المشنوق
+    const avatarTwoBuffer = fs.readFileSync(avatarTwoPath);
+    const circleTwoCanvas = await getCircleAvatar(avatarTwoBuffer, 118);
+
+    // ضبط الإحداثيات لتناسب صورة المشنقة (350 يمين، 80 تحت)
+    ctx.drawImage(circleTwoCanvas, 350, 80);
+
+    const buffer = canvas.toBuffer("image/png");
     fs.writeFileSync(pathImg, buffer);
 
     return api.sendMessage({
@@ -99,7 +119,11 @@ module.exports.run = async function({ api, event, args, Users, Threads, Currenci
     }, messageID);
 
   } catch (error) {
+    console.error("[شنق] خطأ:", error.message);
     if (fs.existsSync(pathImg)) fs.unlinkSync(pathImg);
-    return api.sendMessage(`⌬ ━━ ⋆ 𝙈𝙄𝙍𝘼 ⋆ FUN ━━ ⌬\n\nحدث خطأ في تنفيذ العملية!`, threadID, messageID);
+    if (fs.existsSync(avatarOnePath)) fs.unlinkSync(avatarOnePath);
+    if (fs.existsSync(avatarTwoPath)) fs.unlinkSync(avatarTwoPath);
+    
+    return api.sendMessage(`⌬ ━━ ⋆ 𝙈𝙄𝙍𝘼 ⋆ FUN ━━ ⌬\n\nحدث خطأ في تنفيذ العملية! تأكد من أن رابط الخلفية يعمل.`, threadID, messageID);
   }
 };
