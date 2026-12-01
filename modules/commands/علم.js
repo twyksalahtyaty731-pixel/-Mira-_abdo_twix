@@ -1,24 +1,24 @@
 /**
- * 🚩 اعلام — تحدي احزر العلم
- * يرسل البوت صورة علم، وتردّ أنت (Reply) على الرسالة باسم الدولة. الجائزة 50 💰 تُضاف لرصيدك (نفس رصيد .رصيد).
+ * 🚩 اعلام — تحدي احزر العلم (على طريقة أمر شخصيات)
+ * يرسل البوت صورة علم، ومن يكتب اسم الدولة أولاً في المجموعة يربح (بدون رد وبدون بادئة). عند انتهاء الوقت يكشف الإجابة.
  * الصور من flagcdn.com (أعلام ثابتة وموثوقة) بدل روابط pinterest التي تموت.
- * الجائزة لأول عضو يجيب إجابة صحيحة (أي عضو في المجموعة، لا السائل فقط). الألف واللام اختيارية: «جزائر» = «الجزائر».
- * متغيرات اختيارية: FLAGS_REWARD (الجائزة، افتراضي 50)، FLAGS_FIRST_ONLY=1 (أول ردّ يحسم السؤال ولو كان خطأ)
+ * الجائزة لأول عضو يكتب الإجابة الصحيحة (أي عضو، لا السائل فقط). الألف واللام اختيارية: «جزائر» = «الجزائر».
+ * .اعلام تلميح → عدد الحروف وأول حرف.
+ * متغيرات اختيارية في راندر: FLAGS_REWARD (الجائزة، افتراضي 50)، FLAGS_TIME_S (مهلة الجولة بالثواني، افتراضي 45)
  */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const REWARD = () => (Number(process.env.FLAGS_REWARD) > 0 ? Number(process.env.FLAGS_REWARD) : 50);
-const SESSION_TTL = 5 * 60 * 1000;
-const FIRST_ONLY = process.env.FLAGS_FIRST_ONLY === '1';   // 1 = أول ردّ (صحيحاً كان أو خطأ) يحسم السؤال
+const TIME_MS = () => (Number(process.env.FLAGS_TIME_S) > 0 ? Number(process.env.FLAGS_TIME_S) : 45) * 1000;
 const HEAD = '⌬ ━━━━━━━━━━━━ ⌬\n     🚩 تـحـدي الأعلام\n⌬ ━━━━━━━━━━━━ ⌬';
 
 module.exports.config = {
     name: 'اعلام',
     aliases: ['أعلام', 'علم', 'flags'],
-    description: 'تحدي احزر العلم: ردّ على الصورة باسم الدولة واربح رصيداً',
-    usage: 'اعلام',
+    description: 'تحدي احزر العلم: أول من يكتب اسم الدولة يربح رصيداً',
+    usage: 'اعلام [تلميح]',
     category: 'games',
     cooldown: 5,
     adminOnly: false
@@ -70,93 +70,102 @@ const norm = (s) => String(s || '')
     .replace(/\s+/g, ' ').trim()
     .replace(/^دوله /, '').replace(/(^| )ال(?=\S)/g, '$1');
 
-const sessions = new Map();   // معرّف رسالة العلم -> { uid, tid, c, at }
+const rounds = new Map();   // threadID -> { c, started, timer, done, hint }
+const seen = new Set();     // رسائل سبق فحصها (حدث يصل مرتين)
 
-function purge() {
-    const now = Date.now();
-    for (const [k, v] of sessions) if (now - v.at > SESSION_TTL) sessions.delete(k);
-    if (sessions.size > 300) sessions.delete(sessions.keys().next().value);
-}
+const sendText = (api, msg, tid, replyTo) => new Promise((resolve) => {
+    try { api.sendMessage(msg, tid, (err, info) => resolve({ err, info }), replyTo); } catch (e) { resolve({ err: e }); }
+});
 
-module.exports.run = async ({ api, event, helpers }) => {
-    const { threadID, messageID, senderID } = event;
-    const reply = (t) => new Promise((r) => { try { api.sendMessage(t, threadID, () => r(), messageID); } catch (_) { r(); } });
+module.exports.run = async ({ api, event, args = [], helpers }) => {
+    const { threadID, messageID } = event;
+    const tid = String(threadID);
+    const reply = (t) => sendText(api, t, threadID, messageID);
+    const active = rounds.get(tid);
+    const sub = String(args[0] || '').toLowerCase();
+
+    if (sub === 'تلميح' || sub === 'hint') {
+        if (!active) return reply('⚠️ لا توجد جولة قائمة. اكتب .اعلام لبدء جولة.');
+        if (active.hint) return reply('💡 استخدمت التلميح في هذه الجولة بالفعل.');
+        active.hint = true;
+        const first = active.c.name.replace(/^ال(?=\S)/, '').replace(/\s/g, '');   // بدون «ال» لأن اختيارية
+        return reply(`💡 تلميح\n🔤 عدد حروف الاسم: ${first.length}\n🔡 يبدأ بحرف: ${first[0]}`);
+    }
+    if (active) {
+        const left = Math.max(0, Math.ceil((active.started + TIME_MS() - Date.now()) / 1000));
+        return reply(`⏳ هناك جولة قائمة، تبقّى ${left} ثانية.\nاكتب اسم الدولة أو .اعلام تلميح`);
+    }
 
     let axios; try { axios = require('axios'); } catch (_) { return reply('مكتبة axios غير مثبتة.'); }
     const c = COUNTRIES[Math.floor(Math.random() * COUNTRIES.length)];
-    const file = path.join(os.tmpdir(), `flag_${senderID}_${Date.now()}.png`);
-    const cleanup = () => { try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch (_) { /* تجاهل */ } };
+    const round = { c, started: Date.now(), timer: null, done: false, hint: false };
+    rounds.set(tid, round);                                      // نحجز الجولة قبل التحميل حتى لا تبدأ جولتان معاً
 
+    const file = path.join(os.tmpdir(), `flag_${tid}_${Date.now()}.png`);
+    const cleanup = () => { try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch (_) { /* تجاهل */ } };
     try {
         const res = await axios.get(`https://flagcdn.com/w320/${c.code}.png`, { responseType: 'arraybuffer', timeout: 15000 });
         const buf = Buffer.from(res.data);
         if (buf.length < 200) throw new Error('صورة غير صالحة');
         fs.writeFileSync(file, buf);
     } catch (e) {
-        cleanup();
+        cleanup(); rounds.delete(tid);
         console.error('[اعلام] تعذّر جلب العلم:', e.message);
         return reply('⪼ حـدث خـطأ فـي جـلـب الـصورة، جرّب مرة أخرى.');
     }
 
-    await new Promise((resolve) => {
-        try {
-            api.sendMessage(
-                { body: `${HEAD}\n\n⪼ مـا اسـم عـلـم هـذه الـدولة؟\n↩️ ردّ على هذه الرسالة بالاسم`, attachment: fs.createReadStream(file) },
-                threadID,
-                (err, info) => {
-                    cleanup();
-                    if (!err && info && info.messageID) {
-                        purge();
-                        sessions.set(String(info.messageID), { uid: String(senderID), tid: String(threadID), c, at: Date.now() });
-                    }
-                    resolve();
-                },
-                messageID
-            );
-        } catch (e) { cleanup(); resolve(); }
-    });
+    const secs = Math.round(TIME_MS() / 1000);
+    const sent = await sendText(api,
+        { body: `${HEAD}\n\n⪼ مـا اسـم عـلـم هـذه الـدولة؟\n⏱️ لديكم ${secs} ثانية — اكتبوا الاسم مباشرة\n💡 .اعلام تلميح`, attachment: fs.createReadStream(file) },
+        threadID, messageID);
+    cleanup();
+    if (sent.err) { rounds.delete(tid); return; }
+    round.started = Date.now();
+    round.timer = setTimeout(async () => {
+        if (round.done) return;
+        round.done = true;
+        if (rounds.get(tid) === round) rounds.delete(tid);
+        await sendText(api, `${HEAD}\n\n⏰ انتهى الوقت! لم يعرف أحد الإجابة.\n⪼ العلم هو: ${c.name}`, threadID);
+    }, TIME_MS());
+    if (round.timer.unref) round.timer.unref();
 };
 
-// الإجابة: ردّ على رسالة العلم (بدون بادئة)
+// الإجابات: أي رسالة في المجموعة أثناء الجولة (بدون بادئة وبدون ردّ)
 module.exports.onMessage = async ({ api, event, states, helpers }) => {
     try {
-        if (!event || event.type !== 'message_reply' || !event.messageReply || !event.body) return false;
-        const key = String(event.messageReply.messageID);
-        const s = sessions.get(key);
-        if (!s) return false;
-        if (Date.now() - s.at > SESSION_TTL) { sessions.delete(key); return false; }
-        if (String(event.threadID) !== s.tid) return false;
-        const who = String(event.senderID);                     // أي عضو يردّ: الجائزة لأول من يصيب
+        if (!event || (event.type && event.type !== 'message' && event.type !== 'message_reply')) return false;
+        if (!event.body || !event.senderID) return false;
+        const tid = String(event.threadID);
+        const round = rounds.get(tid);
+        if (!round || round.done) return false;
 
-        const ok = s.c.answers.some((a) => norm(a) === norm(event.body));
-        if (!ok) {
-            if (FIRST_ONLY) {                                   // الوضع الصارم: أول ردّ يحسم السؤال
-                sessions.delete(key);
-                try { api.unsendMessage(key, () => {}); } catch (_) { /* تجاهل */ }
-                api.sendMessage(`${HEAD}\n\n❌ إجابة خاطئة.\n⪼ الإجابة هي: ${s.c.name}`, event.threadID, (err, info) => {
-                    if (info && info.messageID) setTimeout(() => { try { api.unsendMessage(String(info.messageID), () => {}); } catch (_) { /* تجاهل */ } }, 6000).unref();
-                }, event.messageID);
-                return true;
-            }
-            s.tried = s.tried || new Set();
-            if (s.tried.has(who)) return true;                  // محاولة واحدة لكل شخص
-            s.tried.add(who);
-            api.sendMessage('❌ خطأ، جرّب غيرك أو ردّ على السؤال بإجابة أخرى لاحقاً.', event.threadID, () => {}, event.messageID);
-            return true;
+        const uid = String(event.senderID);
+        try { if (uid === String(api.getCurrentUserID())) return false; } catch (_) { /* تجاهل */ }
+        if (event.messageID) {
+            if (seen.has(event.messageID)) return false;
+            seen.add(event.messageID);
+            if (seen.size > 500) seen.delete(seen.values().next().value);
         }
+        if (!round.c.answers.some((a) => norm(a) === norm(event.body))) return false;
 
-        sessions.delete(key);                                   // أول إجابة صحيحة تُغلق السؤال (قبل أي انتظار حتى لا يفوز اثنان)
-        try { api.unsendMessage(key, () => {}); } catch (_) { /* تجاهل */ }
+        if (round.done) return false;
+        round.done = true;                                      // أول إجابة صحيحة تُغلق الجولة قبل أي انتظار
+        clearTimeout(round.timer);
+        rounds.delete(tid);
+
         const gain = REWARD();
-        try { const d = states.getData(who); d.points = (Number(d.points) || 0) + gain; states.saveData(who, d); } catch (e) { console.error('[اعلام] الرصيد:', e.message); }
+        let bal = null;
+        try { const d = states.getData(uid); d.points = (Number(d.points) || 0) + gain; states.saveData(uid, d); bal = d.points; }
+        catch (e) { console.error('[اعلام] الرصيد:', e.message); }
         let name = '';
-        try { if (helpers && helpers.getName) name = await helpers.getName(api, who); } catch (_) { /* تجاهل */ }
-        const text = `${HEAD}\n\n✅ ${name ? name + '، ' : ''}أحسنت! الإجابة صحيحة (${s.c.name}).\n⪼ الجائزة: ${gain} 💰`;
-        api.sendMessage(text, event.threadID, (err, info) => {
-            if (info && info.messageID) setTimeout(() => { try { api.unsendMessage(String(info.messageID), () => {}); } catch (_) { /* تجاهل */ } }, ok ? 5000 : 6000).unref();
-        }, event.messageID);
+        try { if (helpers && helpers.getName) name = await helpers.getName(api, uid); } catch (_) { /* تجاهل */ }
+        name = name || 'اللاعب';
+
+        let text = `${HEAD}\n\n✅ إجابة صحيحة!\n👤 ${name}\n🚩 العلم: ${round.c.name}\n`;
+        text += bal !== null ? `💰 +${gain} نقطة\n💳 رصيدك الآن: ${bal}` : '⚠️ تعذّرت إضافة النقاط، أخبر المطور.';
+        await sendText(api, { body: text, mentions: [{ tag: name, id: uid }] }, event.threadID, event.messageID);
         return true;
     } catch (e) { console.error('[اعلام]', e); return false; }
 };
 
-module.exports._test = { COUNTRIES, norm };
+module.exports._test = { COUNTRIES, norm, rounds };
