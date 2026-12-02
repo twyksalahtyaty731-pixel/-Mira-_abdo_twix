@@ -1,15 +1,16 @@
 /**
- * 🛡 حماية_الادمنز — يمنع إضافة أدمنز جدد في المجموعة.
- * إذا رفع أحدٌ شخصاً أدمن: يُزال الأدمن الجديد فوراً ويُعزل من رفعه (إلا المطور والمسموح لهم).
+ * 🛡 حماية_الادمنز — يمنع إضافة أو إزالة الأدمنز في المجموعة.
+ * إذا رفع أحدٌ شخصاً أدمن: يُزال الأدمن الجديد فوراً ويُعزل من رفعه.
+ * إذا أزال أحدٌ شخصاً أدمن: يُعاد الأدمن المزال فوراً ويُعزل من أزاله.
+ * (إلا المطور والمسموح لهم).
  *
  *   حماية_الادمنز             عرض الحالة
  *   حماية_الادمنز تفعيل       تفعيل الحماية في هذه المجموعة
  *   حماية_الادمنز ايقاف       إيقافها
- *   حماية_الادمنز سماح <id>   (أو بالرد على رسالته) يسمح له برفع أدمنز
+ *   حماية_الادمنز سماح <id>   (أو بالرد على رسالته) يسمح له بتعديل الأدمنز
  *   حماية_الادمنز منع <id>    يلغي السماح
  *   حماية_الادمنز قائمة       المسموح لهم
- * للمطور فقط. شرط عمل الحماية: أن يكون البوت نفسه أدمن في المجموعة.
- * الإعدادات في Heba_DB/admin_guard.json فتبقى مع المزامنة.
+ * للمطور فقط.
  */
 const fs = require('fs');
 const path = require('path');
@@ -17,7 +18,7 @@ const path = require('path');
 module.exports.config = {
     name: 'حماية_الادمنز',
     aliases: ['حماية_الادمن', 'antiadmin', 'حماية_ادمن'],
-    description: 'يمنع إضافة أدمنز جدد ويعزل من يضيفهم',
+    description: 'يمنع تعديل الأدمنز (إضافة أو إزالة) ويعزل المخالف',
     usage: 'حماية_الادمنز [تفعيل | ايقاف | سماح | منع | قائمة]',
     category: 'tools',
     cooldown: 3,
@@ -45,8 +46,8 @@ async function nameOf(api, helpers, uid) {
     return String(uid);
 }
 
-const seen = new Map();          // منع معالجة نفس الحدث مرتين
-const punished = new Map();      // tid:author -> وقت آخر عزل (لمنع تكرار الرسالة عند رفع عدة أشخاص دفعة واحدة)
+const seen = new Map();
+const punished = new Map();
 setInterval(() => {
     const now = Date.now();
     for (const [k, t] of seen) if (now - t > 120000) seen.delete(k);
@@ -56,8 +57,12 @@ setInterval(() => {
 /* ───────── الحماية نفسها ───────── */
 module.exports.onEvent = async ({ api, event, helpers, cfg }) => {
     if (!event || event.type !== 'event' || event.logMessageType !== 'log:thread-admins') return;
+    
     const data = event.logMessageData || {};
-    if (String(data.ADMIN_EVENT) !== 'add_admin') return;
+    const action = String(data.ADMIN_EVENT); // add_admin أو remove_admin
+    
+    // إذا لم يكن الحدث إضافة أو إزالة أدمن، نتجاهله
+    if (action !== 'add_admin' && action !== 'remove_admin') return;
 
     const tid = String(event.threadID), target = String(data.TARGET_ID || ''), author = String(event.author || '');
     if (!target) return;
@@ -69,17 +74,22 @@ module.exports.onEvent = async ({ api, event, helpers, cfg }) => {
     const isDev = uid => { try { return !!(cfg && cfg.isAdmin && cfg.isAdmin(String(uid))); } catch (_) { return false; } };
 
     if (author === botID) return;                                   // تغيير من البوت نفسه
-    if (target === botID || isDev(target)) return;                  // رفع البوت أو المطور مسموح
+    if (target === botID || isDev(target)) return;                  // تعديل على البوت أو المطور مسموح
     if (isDev(author) || (t.allow || []).includes(author)) return; // المطور والمسموح لهم
 
     const key = `${tid}:${target}:${event.timestamp || ''}`;
     if (seen.has(key)) return;
     seen.set(key, Date.now());
 
-    // 1) إزالة الأدمن الجديد
-    const e1 = await setAdmin(api, tid, target, false);
+    // 1) إرجاع الحالة السابقة (إزالة الأدمن الجديد أو إعادة الأدمن المزال)
+    let e1 = null;
+    if (action === 'add_admin') {
+        e1 = await setAdmin(api, tid, target, false);
+    } else if (action === 'remove_admin') {
+        e1 = await setAdmin(api, tid, target, true);
+    }
 
-    // 2) عزل من رفعه (مرة واحدة لكل شخص خلال دقيقة)
+    // 2) عزل من قام بالفعل (مرة واحدة لكل شخص خلال دقيقة)
     const pk = `${tid}:${author}`;
     const first = author && !punished.has(pk);
     let e2 = null;
@@ -88,20 +98,30 @@ module.exports.onEvent = async ({ api, event, helpers, cfg }) => {
         await delay(600);
         e2 = await setAdmin(api, tid, author, false);
     }
-    if (!first) return;      // الرسالة تُرسل مرة واحدة
+    if (!first) return;
 
     const [an, tn] = await Promise.all([nameOf(api, helpers, author), nameOf(api, helpers, target)]);
-    const head = '●─────── ✾ ───────●\n ⦿ ⟬ 🛡 حِمَايَةُ الأَدْمِنْز ⟭ ⦿\n┝━━━━━━━━━━━━━━━\n┇ 🚫 لا يُسمح بإضافة أدمنز جدد\n';
-    const l1 = e1 ? `┇ ⚠️ تعذّرت إزالة الأدمن الجديد\n` : '┇ ✅ تمت إزالة الأدمن الجديد\n';
-    const l2 = e2 ? '┇ ⚠️ تعذّر عزل المخالف (قد يكون منشئ المجموعة)\n' : '┇ ⚖ تم عزل المخالف كعقاب\n';
-    let tail = '';
-    if (e1 || e2) tail = '┇ 💡 تأكد أن البوت أدمن في المجموعة\n';
 
-    let body = head + l1 + l2 + tail + '┇ 👤 المخالف: ';
+    // ═══════════ الزخرفة الجديدة ═══════════
+    const head = `●─────── ✾ ───────●\n` +
+                 `  ⦿ ⟬ 🛡 حِمَايَةُ الأَدْمِنْز ⟭ ⦿\n` +
+                 `┝━━━━━━━━━━━━━━━\n` +
+                 `${action === 'add_admin' ? '┇ 🚫 لا يُسمح بإضافة أدمنز جدد' : '┇ 🚫 لا يُسمح بإزالة الأدمنز'}\n`;
+                 
+    const l1 = action === 'add_admin'
+        ? (e1 ? `┇ ⚠️ تعذّرت إزالة الأدمن الجديد\n` : '┇ ✅ تمت إزالة الأدمن الجديد\n')
+        : (e1 ? `┇ ⚠️ تعذّرت إعادة الأدمن المزال\n` : '┇ ✅ تمت إعادة الأدمن المزال\n');
+        
+    const l2 = e2 
+        ? '┇ ⚠️ تعذّر عزل المخالف (قد يكون منشئ المجموعة)\n' 
+        : '┇ ⚖️ تم عزل المخالف كعقاب\n';
+
+    let body = head + l1 + l2 + `┝━━━━━━━━━━━━━━━\n┇ 👤 المخالف: `;
     const tags = [{ tag: an, id: author, fromIndex: body.length }];
-    body += an + '\n┇ 🎯 المضاف: ';
+    body += an + '\n┇ 🎯 الهدف: ';
     tags.push({ tag: tn, id: target, fromIndex: body.length });
     body += tn + '\n●─────── ✾ ───────●';
+    
     await say(api, { body, mentions: tags }, tid);
 };
 
@@ -125,7 +145,7 @@ module.exports.run = async ({ api, event, args = [], cfg, helpers }) => {
 
     if (['تفعيل', 'تشغيل', 'on'].includes(sub)) {
         t.on = true; try { save(d); } catch (e) { return reply('❌ تعذّر الحفظ: ' + e.message); }
-        return reply('🛡 تم تفعيل حماية الأدمنز في هذه المجموعة.\nأي شخص يرفع أدمن جديداً سيُزال الأدمن ويُعزل هو.\n⚠️ يجب أن يكون البوت أدمن ليعمل هذا.');
+        return reply('🛡 تم تفعيل حماية الأدمنز في هذه المجموعة.\nأي شخص يضيف أو يزيل أدمن سيتم عزله فوراً.');
     }
     if (['ايقاف', 'إيقاف', 'off'].includes(sub)) {
         t.on = false; try { save(d); } catch (e) { return reply('❌ تعذّر الحفظ: ' + e.message); }
@@ -136,7 +156,7 @@ module.exports.run = async ({ api, event, args = [], cfg, helpers }) => {
         if (!id) return reply(`اكتب المعرّف أو ردّ على رسالة الشخص:\n${p}حماية_الادمنز سماح <المعرّف>`);
         if (!t.allow.includes(id)) t.allow.push(id);
         try { save(d); } catch (e) { return reply('❌ تعذّر الحفظ: ' + e.message); }
-        return reply(`✅ سُمح لـ ${await nameOf(api, helpers, id)} برفع أدمنز في هذه المجموعة.`);
+        return reply(`✅ سُمح لـ ${await nameOf(api, helpers, id)} بتعديل الأدمنز في هذه المجموعة.`);
     }
     if (['منع', 'الغاء', 'إلغاء', 'deny'].includes(sub)) {
         const id = pickId();
