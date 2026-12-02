@@ -1,16 +1,17 @@
 /**
- * .صور [عدد] <ما تبحث عنه> — يرسل 5 صور عالية الجودة (أو العدد الذي تحدده حتى 10) بدون مفتاح.
+ * .صور [عدد] <ما تبحث عنه> — يرسل صوراً عالية الجودة من Pinterest.
  * مثال: .صور قطط     |     .صور 3 جبال
  * بحث آمن مفعّل دائمًا، ومحظورة الكلمات الإباحية.
  */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const imageSearch = require('../../utils/imageSearch');
+const axios = require('axios');
+const pinterestScraper = require('pinterest-scraper-api');
 
 module.exports.config = {
     name: 'صور', aliases: ['images', 'img', 'pics', 'صوره'],
-    description: 'يرسل 5 صور عالية الجودة لما تبحث عنه',
+    description: 'يرسل صوراً عالية الجودة من Pinterest لما تبحث عنه',
     usage: 'صور [عدد] <كلمة البحث>', category: 'media', cooldown: 20, adminOnly: false
 };
 
@@ -36,30 +37,64 @@ module.exports.run = async ({ api, event, args, helpers, deco, cfg }) => {
     const files = [];
     let wait = null;
     try {
-        wait = await reply(deco.infoBox('🖼️ الصور', `جاري البحث عن «${q}»...`));
-        const cands = await imageSearch.search(q);
-        if (!cands.length) return reply(deco.warning('لم أجد صورًا لهذا البحث، جرّب كلمات أخرى'));
-        const imgs = await imageSearch.pickImages(cands, count);
-        if (!imgs.length) return reply(deco.errorBox('وجدت نتائج لكن تعذّر تحميل الصور (مواقعها تمنع التحميل)، جرّب بحثًا آخر'));
+        wait = await reply(deco.infoBox('🖼️ الصور', `جاري البحث عن «${q}» في Pinterest...`));
 
+        // جلب النتائج من Pinterest
+        const pinterestImages = await pinterestScraper.searchPinterest(q, count);
+        
+        if (!pinterestImages || pinterestImages.length === 0) {
+            return reply(deco.warning('لم أجد صوراً لهذا البحث على Pinterest، جرّب كلمات أخرى'));
+        }
+
+        // تحميل الصور
         const id = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        imgs.forEach((im, i) => { const f = path.join(os.tmpdir(), `kira-img-${id}-${i}.${im.ext}`); fs.writeFileSync(f, im.buf); files.push(f); });
-        const note = imgs.length < count ? `\n⚠️ وجدت ${imgs.length} فقط من ${count}` : '';
-        const caption = `🖼️ ${q} — ${imgs.length === 1 ? 'صورة واحدة' : imgs.length === 2 ? 'صورتان' : imgs.length + ' صور'}${note}`;
+        let loadedCount = 0;
+        
+        for (let i = 0; i < pinterestImages.length && loadedCount < count; i++) {
+            const img = pinterestImages[i];
+            if (!img.imageUrl) continue;
+            
+            try {
+                const res = await axios.get(img.imageUrl, { responseType: 'arraybuffer', timeout: 15000 });
+                const buf = Buffer.from(res.data);
+                if (buf.length < 1000) continue; // تجاهل الصور الصغيرة جداً
+                
+                const ext = img.imageUrl.includes('.png') ? 'png' : 'jpg';
+                const f = path.join(os.tmpdir(), `kira-pin-${id}-${loadedCount}.${ext}`);
+                fs.writeFileSync(f, buf);
+                files.push(f);
+                loadedCount++;
+            } catch (e) {
+                // تجاهل الصورة التي فشل تحميلها
+            }
+        }
+
+        if (files.length === 0) {
+            return reply(deco.errorBox('وجدت نتائج لكن تعذّر تحميل الصور، جرّب بحثاً آخر'));
+        }
+
+        const note = files.length < count ? `\n⚠️ وجدت ${files.length} فقط من ${count}` : '';
+        const caption = `🖼️ ${q} — ${files.length === 1 ? 'صورة واحدة' : files.length === 2 ? 'صورتان' : files.length + ' صور'}${note}`;
+        
         const sendFiles = (list, body) => new Promise(resolve => {
             const streams = list.map(f => { const s = fs.createReadStream(f); s.on('error', () => {}); return s; });
             try { api.sendMessage(body ? { body, attachment: streams } : { attachment: streams }, event.threadID, e => resolve(!e), event.messageID); }
             catch (e) { resolve(false); }
         });
+
         let ok = await sendFiles(files, caption);
-        if (!ok && files.length > 1) { // قد تفسد صورة واحدة الإرسال كله: نجرّب إرسالها واحدة واحدة
+        
+        // إذا فشل إرسال الصور معاً، جرب إرسالها واحدة تلو الأخرى
+        if (!ok && files.length > 1) {
             let sent = 0;
             for (const f of files) if (await sendFiles([f], sent ? '' : caption)) sent++;
             ok = sent > 0;
         }
+        
         if (!ok) await reply(deco.errorBox('تعذّر إرسال الصور، حاول لاحقًا'));
     } catch (e) {
-        return reply(deco.errorBox('تعذّر البحث الآن، حاول لاحقًا'));
+        console.error('[صور] خطأ:', e.message);
+        return reply(deco.errorBox('تعذّر البحث في Pinterest الآن، حاول لاحقًا'));
     } finally {
         running--;
         if (wait && wait.messageID && typeof api.unsendMessage === 'function') api.unsendMessage(String(wait.messageID), () => {});
