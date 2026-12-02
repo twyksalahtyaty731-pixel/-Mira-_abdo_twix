@@ -1,3 +1,4 @@
+
 {
   "name": "kira-bot",
   "version": "1.1.0",
@@ -24,7 +25,7 @@
     "gradient-string": "^2.0.2",
     "jpeg-js": "^0.4.4",
     "node-edge-tts": "latest",
-    "pinterest-scraper-api": "^1.0.3",
+    "pinterest-scraper-api": "1.0.0",
     "pngjs": "^7.0.0",
     "sharp": "^0.35.0",
     "youtube-search-api": "latest"
