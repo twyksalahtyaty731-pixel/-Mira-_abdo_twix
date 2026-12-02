@@ -210,6 +210,43 @@ function traceEvent(event) {
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ═══════════════════════════════════════════════
+// 🍪 ثبات الجلسة: هوية متصفح ثابتة + حفظ الكوكيز المحدّثة
+// ═══════════════════════════════════════════════
+const crypto = require('crypto');
+// APPSTATE_SYNC=1 → يُحفظ في Heba_DB/appstate_live.json فيُرفع مع مزامنة GitHub (استعمل مستودعاً خاصاً!) وإلا محلي فقط
+const LIVE_PATH = process.env.APPSTATE_SYNC === '1'
+    ? path.join(__dirname, 'Heba_DB', 'appstate_live.json')
+    : path.join(__dirname, 'Heba_DB', 'live', 'appstate.json');
+const FB_UA = process.env.FB_USER_AGENT || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const LIVE_EVERY_MS = 5 * 60 * 1000;
+let liveSourceHash = '', liveLastJson = '', liveTimer = null;
+const hashOf = x => crypto.createHash('sha1').update(String(x)).digest('hex');
+
+/** آخر كوكيز محدّثة، لكن فقط إن كانت من نفس الكوكيز الأصلية (إن غيّرتَ FB_COOKIE تُتجاهل القديمة) */
+function readLive(sourceHash) {
+    try {
+        const j = JSON.parse(fs.readFileSync(LIVE_PATH, 'utf8'));
+        if (j && j.sourceHash === sourceHash && Array.isArray(j.appState) && j.appState.length) return j.appState;
+    } catch (e) { /* لا يوجد ملف */ }
+    return null;
+}
+
+function saveLive(api) {
+    try {
+        const st = api.getAppState();
+        if (!Array.isArray(st) || !st.length) return false;
+        const json = JSON.stringify(st);
+        if (json === liveLastJson) return false;
+        fs.mkdirSync(path.dirname(LIVE_PATH), { recursive: true });
+        const tmp = LIVE_PATH + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify({ sourceHash: liveSourceHash, savedAt: new Date().toISOString(), appState: st }), { mode: 0o600 });
+        fs.renameSync(tmp, LIVE_PATH);
+        liveLastJson = json;
+        return true;
+    } catch (e) { return false; }
+}
 const errMsg = e => (typeof e === 'string' ? e : (e && (e.error || e.message)) || JSON.stringify(e));
 
 function loginOnce(login, appState) {
@@ -218,7 +255,8 @@ function loginOnce(login, appState) {
         
         const loginOptions = {
             autoReconnect: true,      
-            randomUserAgent: true,    
+            randomUserAgent: false,   // هوية متصفح ثابتة: تغييرها مع كل دخول يجعل فيسبوك يلغي الجلسة
+            userAgent: FB_UA,
             forceLogin: true,         
             online: false             
         };
@@ -273,6 +311,7 @@ function setupSession(api, ctx) {
         forceLogin: true, 
         online: false,
         autoReconnect: true, 
+        userAgent: FB_UA,
         connectTimeout: 60000 
     });
     
@@ -289,6 +328,8 @@ function setupSession(api, ctx) {
         fresh = api.getAppState();
         if (!ctx.fromEnv && Array.isArray(fresh) && fresh.length) fs.writeFileSync(ctx.appPath, JSON.stringify(fresh, null, 2));
     } catch (e) {}
+    saveLive(api);
+    if (!liveTimer) liveTimer = setInterval(() => { const a = global.client.api; if (a) saveLive(a); }, LIVE_EVERY_MS);
     return Array.isArray(fresh) && fresh.length ? fresh : null;
 }
 
@@ -319,6 +360,12 @@ async function runWithAutoReconnect(appState, ctx) {
             problem = errMsg(e);
             mqttFailures++;
             log(`فشل تسجيل الدخول (${mqttFailures}/${MQTT_MAX_FAILURES}): ${problem}`, 'error');
+            // الكوكيز المحفوظة لم تعد صالحة: نرجع لكوكيز المتغير/الملف الأصلية
+            if (ctx.usingLive && FATAL.test(problem)) {
+                try { fs.unlinkSync(LIVE_PATH); } catch (e2) { /* تجاهل */ }
+                try { appState = parseCookies(ctx.rawCookies); ctx.usingLive = false; liveLastJson = ''; log('الكوكيز المحفوظة لم تعد صالحة، أعود للكوكيز الأصلية', 'warn'); }
+                catch (e3) { /* تجاهل */ }
+            }
         }
 
         if (mqttFailures >= MQTT_MAX_FAILURES) {
@@ -353,12 +400,15 @@ function start() {
         log('لا توجد كوكيز: أضف متغير FB_COOKIE في الاستضافة أو ضع ملف appstate.json بجانب main.js', 'error');
         process.exit(1);
     }
+    liveSourceHash = hashOf(rawCookies);
     let appState;
-    try { appState = parseCookies(rawCookies); }
+    const live = readLive(liveSourceHash);
+    try { appState = live || parseCookies(rawCookies); }
     catch (e) { log('مشكلة في الكوكيز: ' + e.message, 'error'); process.exit(1); }
+    if (live) log.loader('استخدام آخر كوكيز محدّثة محفوظة (أحدث من المتغير)');
 
     setInterval(() => {}, 1 << 30);
-    runWithAutoReconnect(appState, { appPath, fromEnv });
+    runWithAutoReconnect(appState, { appPath, fromEnv, rawCookies, usingLive: !!live });
 }
 
 start();
