@@ -6,6 +6,7 @@ const path = require('path');
 const axios = require('axios');
 const os = require('os');
 const log = require('./utils/log');
+const crypto = require('crypto');
 
 const config = require('./config.json');
 global.config = config;
@@ -168,14 +169,11 @@ async function handleMessage(api, event) {
     }
 }
 
-// ═══════════════════════════════════════════════
-// 🔄 تم تعديل الترتيب هنا: مكتبة صديقك أولاً!
-// ═══════════════════════════════════════════════
 function findFCA() {
     const candidates = [
         process.env.FCA_MODULE, 
         config.FCA_MODULE, 
-        '@dongdev/fca-unofficial', // 👈 مكتبة صديقك أصبحت الخيار الأول
+        '@dongdev/fca-unofficial',
         'nexus-fca', 
         'fca-unofficial', 
         'ws3-fca'
@@ -193,7 +191,7 @@ function findFCA() {
     throw new Error('لم أجد مكتبة تسجيل الدخول. نفّذ: npm install');
 }
 
-const MQTT_BACKOFF_BASE = 2000, MQTT_BACKOFF_MAX = 300000, MQTT_MAX_FAILURES = 5;
+const MQTT_BACKOFF_BASE = 3000, MQTT_BACKOFF_MAX = 600000; // الحد الأقصى للانتظار 10 دقائق
 let mqttFailures = 0, mqttDelay = MQTT_BACKOFF_BASE;
 const LOGIN_TIMEOUT = 90000;
 const FATAL = /not logged in|checkpoint|login-approval|incorrect|expired|invalid|blocked/i;
@@ -211,11 +209,6 @@ function traceEvent(event) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// ═══════════════════════════════════════════════
-// 🍪 ثبات الجلسة: هوية متصفح ثابتة + حفظ الكوكيز المحدّثة
-// ═══════════════════════════════════════════════
-const crypto = require('crypto');
-// APPSTATE_SYNC=1 → يُحفظ في Heba_DB/appstate_live.json فيُرفع مع مزامنة GitHub (استعمل مستودعاً خاصاً!) وإلا محلي فقط
 const LIVE_PATH = process.env.APPSTATE_SYNC === '1'
     ? path.join(__dirname, 'Heba_DB', 'appstate_live.json')
     : path.join(__dirname, 'Heba_DB', 'live', 'appstate.json');
@@ -224,12 +217,11 @@ const LIVE_EVERY_MS = 5 * 60 * 1000;
 let liveSourceHash = '', liveLastJson = '', liveTimer = null;
 const hashOf = x => crypto.createHash('sha1').update(String(x)).digest('hex');
 
-/** آخر كوكيز محدّثة، لكن فقط إن كانت من نفس الكوكيز الأصلية (إن غيّرتَ FB_COOKIE تُتجاهل القديمة) */
 function readLive(sourceHash) {
     try {
         const j = JSON.parse(fs.readFileSync(LIVE_PATH, 'utf8'));
         if (j && j.sourceHash === sourceHash && Array.isArray(j.appState) && j.appState.length) return j.appState;
-    } catch (e) { /* لا يوجد ملف */ }
+    } catch (e) { }
     return null;
 }
 
@@ -255,7 +247,7 @@ function loginOnce(login, appState) {
         
         const loginOptions = {
             autoReconnect: true,      
-            randomUserAgent: false,   // هوية متصفح ثابتة: تغييرها مع كل دخول يجعل فيسبوك يلغي الجلسة
+            randomUserAgent: false,   
             userAgent: FB_UA,
             forceLogin: true,         
             online: false             
@@ -289,7 +281,6 @@ function listenUntilDrop(api) {
             if (e) return finish(e);
             traceEvent(event);
             if (event.type === 'message' || event.type === 'message_reply') {
-                // try { require('./utils/humanize').onIncoming(api, event); } catch (e) {}
                 handleMessage(api, event);
             }
             else if (event.type === 'event') {
@@ -315,8 +306,6 @@ function setupSession(api, ctx) {
         connectTimeout: 60000 
     });
     
-    // try { require('./utils/humanize').wrap(api); } catch (e) { log('تعذر تفعيل السلوك البشري: ' + e.message, 'warn'); }
-    
     global.client.api = api;
     botID = api.getCurrentUserID();
     log.loader(`تم تسجيل الدخول: ${botID} — بانتظار الرسائل...`);
@@ -336,46 +325,44 @@ function setupSession(api, ctx) {
 async function runWithAutoReconnect(appState, ctx) {
     const login = findFCA();
 
+    // حلقة لا نهائية للبقاء حياً لأطول فترة ممكنة
     for (;;) {
         let problem;
         try {
             log.loader('جارٍ تسجيل الدخول إلى فيسبوك...');
             const api = await loginOnce(login, appState);
             appState = setupSession(api, ctx) || appState;
-            mqttFailures = 0;
+            mqttFailures = 0; // تصفير الأخطاء عند النجاح
             mqttDelay = MQTT_BACKOFF_BASE;
 
             const drop = await listenUntilDrop(api);
             problem = errMsg(drop);
 
-            if (/Connection refused|Server Unavailable|not logged in/i.test(problem)) {
-                mqttFailures++;
-                log(`⚠️ فشل اتصال MQTT (${mqttFailures}/${MQTT_MAX_FAILURES}). السبب: ${problem}`, 'warn');
-            } else {
-                mqttFailures = 0;
-                mqttDelay = MQTT_BACKOFF_BASE;
-                log(`انقطع الاتصال (سبب عابر): ${problem}`, 'warn');
-            }
+            log(`انقطع الاتصال: ${problem}`, 'warn');
+            mqttFailures++;
         } catch (e) {
             problem = errMsg(e);
             mqttFailures++;
-            log(`فشل تسجيل الدخول (${mqttFailures}/${MQTT_MAX_FAILURES}): ${problem}`, 'error');
-            // الكوكيز المحفوظة لم تعد صالحة: نرجع لكوكيز المتغير/الملف الأصلية
+            log(`فشل تسجيل الدخول (${mqttFailures}): ${problem}`, 'error');
+            
+            // إذا كانت الكوكيز المحفوظة تالفة، نرجع للأصلية
             if (ctx.usingLive && FATAL.test(problem)) {
-                try { fs.unlinkSync(LIVE_PATH); } catch (e2) { /* تجاهل */ }
+                try { fs.unlinkSync(LIVE_PATH); } catch (e2) { }
                 try { appState = parseCookies(ctx.rawCookies); ctx.usingLive = false; liveLastJson = ''; log('الكوكيز المحفوظة لم تعد صالحة، أعود للكوكيز الأصلية', 'warn'); }
-                catch (e3) { /* تجاهل */ }
+                catch (e3) { }
             }
         }
 
-        if (mqttFailures >= MQTT_MAX_FAILURES) {
-            log(`❌ تكرر فشل الاتصال ${mqttFailures} مرات. تم إيقاف المحاولة لحماية الحساب.`, 'error');
-            process.exit(1); 
+        // 🔴 التغيير الأهم: لا نغلق البوت أبداً، بل ننتظر ونحاول مجدداً
+        if (mqttFailures >= 10) {
+            log(`⚠️ تكرر فشل الاتصال 10 مرات. سأنتظر 10 دقائق كاملة قبل المحاولة مجدداً لحماية الحساب من الحظر.`, 'warn');
+            await sleep(600000); 
+            mqttFailures = 0; // تصفير العداد بعد الانتظار الطويل
+        } else {
+            log.loader(`إعادة المحاولة بعد ${Math.round(mqttDelay / 1000)} ثانية...`);
+            await sleep(mqttDelay);
+            mqttDelay = Math.min(mqttDelay * 1.5, MQTT_BACKOFF_MAX);
         }
-
-        log.loader(`إعادة المحاولة بعد ${Math.round(mqttDelay / 1000)} ثانية...`);
-        await sleep(mqttDelay);
-        mqttDelay = Math.min(mqttDelay * 2, MQTT_BACKOFF_MAX);
     }
 }
 
