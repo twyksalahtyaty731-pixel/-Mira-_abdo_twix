@@ -1,10 +1,14 @@
 {
   "name": "kira-bot",
-  "version": "1.0.0",
-  "description": "بوت ماسنجر عربي: اقتصاد ومستويات وأدوات",
+  "version": "1.1.0",
+  "description": "بوت ماسنجر عربي: اقتصاد ومستويات وألعاب وأدوات",
   "main": "main.js",
+  "private": true,
   "scripts": {
-    "start": "node start.js"
+    "start": "node start.js",
+    "start:direct": "node main.js",
+    "check": "node --check main.js && echo OK",
+    "update-fca": "npm install @dongdev/fca-unofficial@latest"
   },
   "engines": {
     "node": ">=22.12"
@@ -22,11 +26,11 @@
     "node-edge-tts": "latest",
     "pngjs": "^7.0.0",
     "sharp": "^0.35.0",
-    "youtube-search-api": "latest",
-    "ytdl-core": "latest"
+    "youtube-search-api": "latest"
   },
   "optionalDependencies": {
-    "biar-fca": "latest",
-    "nexus-fca": "latest"
+    "nexus-fca": "latest",
+    "ytdl-core": "latest",
+    "ws3-fca": "latest"
   }
 }
