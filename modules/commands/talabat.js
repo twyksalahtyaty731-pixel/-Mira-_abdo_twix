@@ -6,7 +6,7 @@
  * الرفض: يحذف المحادثة. (قفل المطور قد يجعل البوت يغادر المجموعة بعد القبول إن أضافه غيرك: انظر أمر قفل.)
  */
 const SESSION_TTL = 30 * 60 * 1000;
-const HEAD = '⌬ ━━ 𝗞𝗜𝗥𝗔 𝗗𝗘𝗩 ━━ ⌬';
+const HEAD = '⌬ ━━ ⋆ 𝙈𝙄𝙍𝘼 ⋆ 𝗗𝗘𝗩 ━━ ⌬';
 
 module.exports.config = {
     name: 'طلبات',
@@ -102,7 +102,7 @@ module.exports.onMessage = async ({ api, event, cfg, deco }) => {
             const item = s.list[i];
             if (item.done) { out += `↪️ سبق معالجتها: ${item.name}\n`; continue; }
             if (isAccept) {
-                const r = await send(api, '⌬ ━━ 𝗞𝗜𝗥𝗔 ━━ ⌬\n\nتم قبول المجموعة بنجاح! شكراً لإضافتي.', item.threadID);
+                const r = await send(api, '⌬ ━━ 𝙈𝙄𝙍𝘼 ━━ ⌬\n\nتم قبول المجموعة بنجاح! شكراً لإضافتي.', item.threadID);
                 if (r.err) out += `⚠️ تعذّر قبول: ${item.name}\n`; else { item.done = true; out += `✅ تم قبول: ${item.name}\n`; }
             } else {
                 const r = await call(api, 'deleteThread', [item.threadID]);
