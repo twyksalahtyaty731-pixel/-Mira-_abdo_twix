@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const HEAD = '⌬ ━━ 𝗞𝗜𝗥𝗔 FUN ━━ ⌬';
+const HEAD = '⌬ ━━ ⋆ 𝙈𝙄𝙍𝘼 ⋆ FUN ━━ ⌬';
 
 module.exports.config = {
     name: 'مطلوب',
