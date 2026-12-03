@@ -146,10 +146,10 @@ function runDl(bin, attempt, id, hooks) {
         '-f', FORMAT,
         '--progress', '--newline', '--progress-template', 'download:P %(progress._percent_str)s',
         '-o', `${prefix}.%(ext)s`,
-        '--print', 'I\t%(title).70s\t%(thumbnail)s', '--no-simulate', '--', attempt.target
+        '--print', 'I\t%(title).70s\t%(thumbnail)s\t%(webpage_url)s', '--no-simulate', '--', attempt.target
     ];
     let child, killed = false, timedOut = false, stderr = '', buf = '';
-    const state = { pct: 0, title: '', thumbUrl: '', thumbPromise: null };
+    const state = { pct: 0, title: '', thumbUrl: '', pageUrl: '', thumbPromise: null };
     const promise = new Promise(resolve => {
         try { child = spawn(bin, args, { env: { ...process.env, LC_ALL: 'C.UTF-8' } }); }
         catch (e) { return resolve({ ok: false, err: String(e.message || e), file: null }); }
@@ -157,7 +157,8 @@ function runDl(bin, attempt, id, hooks) {
         const onLine = line => {
             line = line.replace(/\r/g, '');
             if (line.startsWith('I\t')) {
-                const [, title, thumb] = line.split('\t');
+                const [, title, thumb, page] = line.split('\t');
+                state.pageUrl = (page || '').trim();
                 state.title = (title || '').trim(); state.thumbUrl = (thumb || '').trim();
                 if (state.thumbUrl && state.thumbUrl !== 'NA') state.thumbPromise = fetchThumb(state.thumbUrl, `${prefix}.jpg`);
                 hooks.onInfo && hooks.onInfo(state);
@@ -176,7 +177,7 @@ function runDl(bin, attempt, id, hooks) {
             const file = !killed && files.length ? path.join(TMP, files[0]) : null;
             let thumb = null;
             if (file && state.thumbPromise) { try { thumb = await Promise.race([state.thumbPromise, delay(8000).then(() => null)]); } catch (e) { /* تجاهل */ } }
-            resolve({ ok: !!file, file, thumb, title: state.title, stderr, code, timedOut });
+            resolve({ ok: !!file, file, thumb, title: state.title, pageUrl: state.pageUrl, stderr, code, timedOut });
         });
     });
     return { promise, kill: () => { killed = true; try { child && child.kill('SIGKILL'); } catch (e) { /* تجاهل */ } }, state };
@@ -238,7 +239,8 @@ function explain(errors) {
 
 // ───────────── الأمر ─────────────
 module.exports.run = async ({ api, event, args, helpers, deco, cfg }) => {
-    const reply = t => helpers.reply(api, event, t);
+    const threadID0 = String(event.threadID);
+    const reply = async t => { const r = await send(api, t, threadID0, event.messageID, 20000); if (r.err) console.log('[اغنية] فشل إرسال رسالة نصية:', r.err && (r.err.error || r.err.message || r.err)); return r; };
     const p = cfg.getPrefix();
 
     let input = args.join(' ').trim();
@@ -286,10 +288,16 @@ module.exports.run = async ({ api, event, args, helpers, deco, cfg }) => {
     try {
         const first = await send(api, `🔎 جاري البحث عن «${input.slice(0, 60)}»…`, threadID, event.messageID, 15000);
         if (first.info && first.info.messageID) msgID = first.info.messageID;
+        if (first.err) console.log('[اغنية] فشل إرسال رسالة الانتظار:', first.err && (first.err.error || first.err.message || first.err));
+
+        const errBox = t => (deco && typeof deco.errorBox === 'function') ? deco.errorBox(t) : '❌ ' + t;
+        const warnBox = t => (deco && typeof deco.warning === 'function') ? deco.warning(t) : '⚠️ ' + t;
+        // نرسل النتيجة أو الخطأ أولاً ثم نحذف رسالة الانتظار، حتى لا تختفي بلا أثر
+        const finish = async text => { await reply(text); dropProgress(); };
 
         let bin;
         try { bin = await require('../../utils/ytdlp').ensure(); }
-        catch (e) { dropProgress(); console.log('[اغنية] ytdlp.ensure:', e && e.message); return reply(deco.errorBox('تعذّر تجهيز أداة التحميل، حاول لاحقًا')); }
+        catch (e) { console.log('[اغنية] ytdlp.ensure:', e && e.message); return finish(errBox('تعذّر تجهيز أداة التحميل، حاول لاحقًا')); }
 
         let curTitle = '';
         const ui = {
@@ -298,8 +306,8 @@ module.exports.run = async ({ api, event, args, helpers, deco, cfg }) => {
         };
         const res = await acquire(bin, input, url, id, ui);
 
-        if (!res.ok) { dropProgress(); return reply(deco.errorBox(explain(res.errors))); }
-        if (fs.statSync(res.file).size > MAX_MB * 1024 * 1024) { dropProgress(); return reply(deco.warning(`الأغنية أكبر من ${MAX_MB} ميجا`)); }
+        if (!res.ok) return finish(errBox(explain(res.errors)));
+        if (fs.statSync(res.file).size > MAX_MB * 1024 * 1024) return finish(warnBox(`الأغنية أكبر من ${MAX_MB} ميجا`));
 
         const title = res.title || input;
         setProgress(`🎵 ${title}\n▰▰▰▰▰ 100%\n📤 جاري الإرسال…`, true);
@@ -308,18 +316,23 @@ module.exports.run = async ({ api, event, args, helpers, deco, cfg }) => {
         const withCover = res.thumb && fs.existsSync(res.thumb);
         let r = await send(api, { body, attachment: [...(withCover ? [fs.createReadStream(res.thumb)] : []), fs.createReadStream(res.file)] }, threadID, event.messageID, SEND_MS);
         if (r.err && !r.timeout && withCover) {          // فشل الغلاف مع الصوت: أعد إرسال الصوت وحده
+            console.log('[اغنية] فشل الإرسال مع الغلاف، أعيد بدونه:', r.err && (r.err.error || r.err.message || r.err));
             r = await send(api, { body, attachment: fs.createReadStream(res.file) }, threadID, event.messageID, SEND_MS);
         }
-        dropProgress();
         if (r.err) {
-            console.log('[اغنية] فشل الإرسال:', r.err && (r.err.message || r.err.error || r.err));
-            return reply(deco.errorBox(r.timeout ? 'تأخر إرسال الملف، قد يصل بعد قليل' : 'تعذّر إرسال الملف الصوتي'));
+            const why = String((r.err && (r.err.error || r.err.message)) || r.err).slice(0, 150);
+            console.log('[اغنية] فشل الإرسال:', why, r.timeout ? '(مهلة)' : '');
+            if (r.timeout) return finish(warnBox('تأخر إرسال الملف، قد يصل بعد قليل'));
+            // رفع الملف فشل: نرسل رابط الأغنية بدل الصمت
+            const link = res.pageUrl && /^https?:/.test(res.pageUrl) ? `\nهذا رابطها: ${res.pageUrl}` : '';
+            return finish(errBox(`وجدت الأغنية لكن تعذّر رفعها إلى ماسنجر.${link}\nالسبب: ${why}`));
         }
+        dropProgress();
         cachePut(key, res.file, withCover ? res.thumb : null, title, res.source);
     } catch (e) {
         console.log('[اغنية] خطأ غير متوقع:', e && e.stack || e);
+        try { await reply('❌ حدث خطأ غير متوقع: ' + String(e && e.message || e).slice(0, 120)); } catch (e2) { /* تجاهل */ }
         dropProgress();
-        try { await reply(deco.errorBox('حدث خطأ غير متوقع، حاول مرة أخرى')); } catch (e2) { /* تجاهل */ }
     } finally {
         progressOn = false;
         cleanup();
