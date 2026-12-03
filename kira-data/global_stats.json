@@ -1710,16 +1710,16 @@
         "lastDaily": 0
     },
     "61579897066701": {
-        "level": 1,
-        "xp": 98,
-        "points": 129,
+        "level": 2,
+        "xp": 19,
+        "points": 239,
         "rank": "مبتدئ ✨",
         "inventory": [],
         "lastDaily": 0
     },
     "61596994891458": {
         "level": 1,
-        "xp": 81,
+        "xp": 87,
         "points": 100,
         "rank": "مبتدئ ✨",
         "inventory": [],
@@ -1727,7 +1727,15 @@
     },
     "61565010999430": {
         "level": 1,
-        "xp": 28,
+        "xp": 41,
+        "points": 100,
+        "rank": "مبتدئ ✨",
+        "inventory": [],
+        "lastDaily": 0
+    },
+    "61591330624405": {
+        "level": 1,
+        "xp": 10,
         "points": 100,
         "rank": "مبتدئ ✨",
         "inventory": [],
