@@ -9,11 +9,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const HEAD = '⌬ ━━ ⋆ 𝙈𝙄𝙍𝘼 ⋆ GAMES ━━ ⌬';
+const HEAD = '⌬ ━━ 𝗞𝗜𝗥𝗔 GAMES ━━ ⌬';
 module.exports.config = {
     name: 'جزاء', aliases: ['penalty', 'ركلة', 'بنالتي'],
     description: 'ركلة جزاء متحركة بصورتك: تسجّل أو تُصَدّ أو تضيع',
-    usage: 'جزاء [@الحارس]', category: 'games', cooldown: 6, adminOnly: false
+    usage: 'جزاء [@الحارس]', category: 'games', cooldown: 6, adminOnly: false,
+    override: true      // يحلّ محلّ أي أمر «جزاء» قديم بنفس الاسم (يتطلب main.js المحدّث)
 };
 
 const W = 480, H = 300, FRAMES = 30;
