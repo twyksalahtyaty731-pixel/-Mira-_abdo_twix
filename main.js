@@ -44,7 +44,13 @@ function loadCommands() {
                 throw new Error('الملف ينقصه config.name أو دالة run');
             }
             const name = cmd.config.name.toLowerCase();
-            if (global.client.commands.has(name)) throw new Error('اسم الأمر مكرر');
+            const dup = global.client.commands.get(name);
+            if (dup && dup.config && dup.config.override) {
+                log.loader(`تم تجاهل ${file}: يوجد أمر بنفس الاسم «${name}» يحمل override (له الأولوية)`, 'warn');
+                continue;
+            }
+            if (dup && !cmd.config.override) throw new Error('اسم الأمر مكرر (يوجد ملف آخر بنفس اسم الأمر؛ احذف القديم)');
+            if (dup) log.loader(`تم استبدال الأمر القديم «${name}» بالملف ${file} (override)`, 'warn');
             global.client.commands.set(name, cmd);
             for (const a of cmd.config.aliases || []) global.client.aliases.set(a.toLowerCase(), name);
             log.loader(`تم تحميل الأمر: ${name}`);
