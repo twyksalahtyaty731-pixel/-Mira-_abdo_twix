@@ -1,5 +1,5 @@
 /**
- * .صور [عدد] <ما تبحث عنه> — يرسل صوراً عالية الجودة من Pinterest.
+ * .صور [عدد] <ما تبحث عنه> — يرسل صوراً عالية الجودة (Pinterest أو Unsplash كاحتياطي).
  * مثال: .صور قطط     |     .صور 3 جبال
  * بحث آمن مفعّل دائمًا، ومحظورة الكلمات الإباحية.
  */
@@ -8,9 +8,21 @@ const os = require('os');
 const path = require('path');
 const axios = require('axios');
 
+// ═══════════════════════════════════════════════
+// 🟢 المصدر الاحتياطي: Unsplash بدون مفتاح API
+// ═══════════════════════════════════════════════
+let getImages;
+try {
+    // الحزمة قد تكون مسجلة كـ CommonJS أو ESM، نجرب الطريقتين
+    const tteg = require('@tteg/tteg');
+    getImages = tteg.getImages || tteg.default?.getImages;
+} catch (e) {
+    console.log('⚠️ [صور] حزمة @tteg/tteg غير مثبتة، سيتم الاعتماد على Pinterest فقط.');
+}
+
 module.exports.config = {
     name: 'صور', aliases: ['images', 'img', 'pics', 'صوره'],
-    description: 'يرسل صوراً عالية الجودة من Pinterest لما تبحث عنه',
+    description: 'يرسل صوراً عالية الجودة من Pinterest أو Unsplash',
     usage: 'صور [عدد] <كلمة البحث>', category: 'media', cooldown: 20, adminOnly: false
 };
 
@@ -19,76 +31,45 @@ let running = 0;
 const BLOCKED = /(porn|porno|sex|xxx|nude|naked|nsfw|hentai|boobs|erotic|سكس|اباحي|إباحي|عاري|عارية|عاريه|جنس|نيك|بورن)/i;
 
 // ═══════════════════════════════════════════════
-// 🔍 دالة البحث في Pinterest (طريقة HEAD + Link)
+// 🔍 دوال البحث
 // ═══════════════════════════════════════════════
+
+// 1. Pinterest (طريقة HEAD + Link)
 async function searchPinterest(query) {
     const url = `https://www.pinterest.com/resource/BaseSearchResource/get/?data=${encodeURIComponent(JSON.stringify({
         options: { query: query, scope: 'pins' }
     }))}`;
 
-    try {
-        const response = await axios.head(url, {
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                'screen-dpr': '4',
-                'x-pinterest-pws-handler': 'www/search/[scope].js',
-                'Accept': '*/*',
-                'Referer': 'https://www.pinterest.com/'
-            },
-            timeout: 15000,
-            maxRedirects: 0, // لا نريد متابعة أي تحويل
-            validateStatus: false // لا نعتبر 403 أو 400 خطأ
-        });
+    const response = await axios.head(url, {
+        headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'screen-dpr': '4',
+            'x-pinterest-pws-handler': 'www/search/[scope].js',
+            'Accept': '*/*',
+            'Referer': 'https://www.pinterest.com/'
+        },
+        timeout: 15000,
+        maxRedirects: 0,
+        validateStatus: false
+    });
 
-        // إذا كان هناك رأس Link، نستخرج الروابط منه
-        const linkHeader = response.headers.link;
-        if (!linkHeader) {
-            throw new Error('لا توجد روابط في استجابة Pinterest');
-        }
+    const linkHeader = response.headers.link;
+    if (!linkHeader) throw new Error('لا توجد روابط في استجابة Pinterest');
 
-        // استخراج جميع الروابط بين < >
-        const links = [...linkHeader.matchAll(/<(.*?)>/g)].map(m => m[1]);
-        
-        // تصفية روابط الصور فقط (i.pinimg.com)
-        const imageUrls = links.filter(l => l.includes('i.pinimg.com'));
+    const links = [...linkHeader.matchAll(/<(.*?)>/g)].map(m => m[1]);
+    const imageUrls = links.filter(l => l.includes('i.pinimg.com'));
 
-        if (imageUrls.length === 0) {
-            throw new Error('لم يتم العثور على صور في الروابط');
-        }
+    if (imageUrls.length === 0) throw new Error('لم يتم العثور على صور في روابط Pinterest');
+    return imageUrls;
+}
 
-        return imageUrls;
-
-    } catch (e) {
-        // في حال فشل طريقة HEAD، نجرب طريقة JSON القديمة مع الرؤوس الجديدة
-        console.log('[صور] فشل HEAD، جاري تجربة JSON:', e.message);
-        
-        const jsonUrl = `https://www.pinterest.com/resource/BaseSearchResource/get/?data=${encodeURIComponent(JSON.stringify({
-            options: { query: query, scope: 'pins', page_size: 20 }
-        }))}`;
-
-        const jsonRes = await axios.get(jsonUrl, {
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                'screen-dpr': '4',
-                'x-pinterest-pws-handler': 'www/search/[scope].js',
-                'Accept': 'application/json',
-                'Referer': 'https://www.pinterest.com/'
-            },
-            timeout: 15000
-        });
-
-        const results = jsonRes.data?.resource_response?.data?.results || [];
-        const images = [];
-        for (const pin of results) {
-            const img = pin.images?.orig?.url || pin.images?.['736x']?.url || pin.images?.['474x']?.url;
-            if (img && img.includes('i.pinimg.com')) images.push(img);
-        }
-
-        if (images.length === 0) {
-            throw new Error('فشلت كل الطرق في جلب الصور');
-        }
-        return images;
-    }
+// 2. Unsplash عبر @tteg/tteg (احتياطي)
+async function searchUnsplash(query, count) {
+    if (!getImages) throw new Error('حزمة @tteg/tteg غير متوفرة');
+    const photos = await getImages(query, { count });
+    if (!Array.isArray(photos) || photos.length === 0) throw new Error('لم يتم العثور على صور في Unsplash');
+    // الحزمة تُرجع كائنات { url, thumb, title }
+    return photos.map(p => p.url).filter(Boolean);
 }
 
 module.exports.run = async ({ api, event, args, helpers, deco, cfg }) => {
@@ -109,15 +90,39 @@ module.exports.run = async ({ api, event, args, helpers, deco, cfg }) => {
     const files = [];
     let wait = null;
     try {
-        wait = await reply(deco.infoBox('🖼️ الصور', `جاري البحث عن «${q}» في Pinterest...`));
+        wait = await reply(deco.infoBox('🖼️ الصور', `جاري البحث عن «${q}»...`));
 
-        // 1. جلب روابط الصور
-        const imageUrls = await searchPinterest(q);
-        if (!imageUrls.length) {
-            return reply(deco.warning('لم أجد صوراً لهذا البحث، جرّب كلمات أخرى'));
+        let imageUrls = [];
+        let source = '';
+
+        // ═══════════════════════════════════════════════
+        // المحاولة 1: Pinterest
+        // ═══════════════════════════════════════════════
+        try {
+            imageUrls = await searchPinterest(q);
+            source = 'Pinterest';
+            console.log(`[صور] ✅ تم جلب ${imageUrls.length} رابط من Pinterest`);
+        } catch (e) {
+            console.log('[صور] ❌ فشل Pinterest، جاري التحويل إلى Unsplash:', e.message);
+
+            // ═══════════════════════════════════════════════
+            // المحاولة 2: Unsplash (احتياطي)
+            // ═══════════════════════════════════════════════
+            try {
+                imageUrls = await searchUnsplash(q, count);
+                source = 'Unsplash';
+                console.log(`[صور] ✅ تم جلب ${imageUrls.length} رابط من Unsplash`);
+            } catch (e2) {
+                console.error('[صور] ❌ فشل Unsplash أيضاً:', e2.message);
+                return reply(deco.errorBox('تعذّر جلب الصور من جميع المصادر. جرب كلمة أخرى أو حاول لاحقاً.'));
+            }
         }
 
-        // 2. تحميل الصور (بحد أقصى count)
+        if (!imageUrls.length) return reply(deco.warning('لم أجد صوراً لهذا البحث، جرّب كلمات أخرى'));
+
+        // ═══════════════════════════════════════════════
+        // تحميل الصور
+        // ═══════════════════════════════════════════════
         const id = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const toDownload = imageUrls.slice(0, count);
 
@@ -131,12 +136,16 @@ module.exports.run = async ({ api, event, args, helpers, deco, cfg }) => {
                 const buf = Buffer.from(imgRes.data);
                 if (buf.length < 1000) continue;
 
-                const ext = toDownload[i].includes('.png') ? 'png' : 'jpg';
-                const f = path.join(os.tmpdir(), `kira-pin-${id}-${i}.${ext}`);
+                // تحديد الامتداد
+                let ext = 'jpg';
+                if (toDownload[i].includes('.png')) ext = 'png';
+                else if (toDownload[i].includes('.webp')) ext = 'webp';
+
+                const f = path.join(os.tmpdir(), `kira-img-${id}-${i}.${ext}`);
                 fs.writeFileSync(f, buf);
                 files.push(f);
             } catch (e) {
-                // تجاهل الصورة التي فشل تحميلها
+                // تجاهل الصورة التي فشل تحميلها والمتابعة
             }
         }
 
@@ -145,7 +154,7 @@ module.exports.run = async ({ api, event, args, helpers, deco, cfg }) => {
         }
 
         const note = files.length < count ? `\n⚠️ وجدت ${files.length} فقط من ${count}` : '';
-        const caption = `🖼️ ${q} — ${files.length === 1 ? 'صورة واحدة' : files.length === 2 ? 'صورتان' : files.length + ' صور'}${note}`;
+        const caption = `🖼️ ${q} — ${files.length} صور (المصدر: ${source})${note}`;
 
         const sendFiles = (list, body) => new Promise(resolve => {
             const streams = list.map(f => { const s = fs.createReadStream(f); s.on('error', () => {}); return s; });
@@ -162,9 +171,10 @@ module.exports.run = async ({ api, event, args, helpers, deco, cfg }) => {
         }
 
         if (!ok) await reply(deco.errorBox('تعذّر إرسال الصور، حاول لاحقًا'));
+
     } catch (e) {
         console.error('[صور] خطأ نهائي:', e.message);
-        return reply(deco.errorBox('تعذّر البحث في Pinterest الآن. جرب كلمة أخرى أو حاول لاحقاً.'));
+        return reply(deco.errorBox('تعذّر البحث الآن، حاول لاحقاً.'));
     } finally {
         running--;
         if (wait && wait.messageID && typeof api.unsendMessage === 'function') api.unsendMessage(String(wait.messageID), () => {});
