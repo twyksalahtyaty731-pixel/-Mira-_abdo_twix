@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const HEAD = '⌬ ━━ 𝗞𝗜𝗥𝗔 GAMES ━━ ⌬';
+const HEAD = '⌬ ━━ ⋆ 𝙈𝙄𝙍𝘼 ⋆ GAMES ━━ ⌬';
 module.exports.config = {
     name: 'جزاء', aliases: ['penalty', 'ركلة', 'بنالتي'],
     description: 'ركلة جزاء متحركة بصورتك: تسجّل أو تُصَدّ أو تضيع',
