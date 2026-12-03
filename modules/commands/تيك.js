@@ -212,7 +212,8 @@ function pickCandidates(videos, key) {
 async function handle(api, event, query) {
     const { threadID, messageID, senderID } = event;
     const reply = (msg) => new Promise((resolve) => {
-        try { api.sendMessage(msg, threadID, () => resolve(), messageID); } catch (_) { resolve(); }
+        try { api.sendMessage(msg, threadID, (err) => { if (err) log('فشل إرسال رسالة نصية:', (err && (err.error || err.message)) || err); resolve(); }, messageID); }
+        catch (e) { log('استثناء إرسال رسالة نصية:', e && e.message); resolve(); }
     });
 
     query = norm(query).slice(0, MAX_QUERY);
@@ -239,7 +240,7 @@ async function handle(api, event, query) {
         });
 
         const key = `${threadID}|${query}`;
-        let sent = false, lastErr = null;
+        let sent = false, lastErr = null, sendFailLink = null;
         for (const kw of await queryVariants(axios, query)) {
             let videos;
             try { videos = await searchTikTok(axios, kw); } catch (e) { lastErr = e; log('بحث فشل:', kw, e.message); if (e.code === 'CF' || e.code === 'AUTH') break; continue; }
@@ -254,7 +255,7 @@ async function handle(api, event, query) {
                 await new Promise((resolve) => {
                     try {
                         api.sendMessage({ body: caption, attachment: fs.createReadStream(file) }, threadID, (err) => {
-                            if (err) { lastErr = err; log('فشل الإرسال:', (err && (err.error || err.message)) || err); } else sent = true;
+                            if (err) { lastErr = err; sendFailLink = (v.urls && v.urls[0]) || sendFailLink; log('فشل الإرسال:', (err && (err.error || err.message)) || err); } else sent = true;
                             resolve();
                         }, messageID);
                     } catch (e) { lastErr = e; resolve(); }
@@ -265,12 +266,19 @@ async function handle(api, event, query) {
             if (sent) break;
         }
 
-        if (waitID) { try { api.unsendMessage(waitID, () => {}); } catch (_) { /* تجاهل */ } }
         if (!sent) {
-            log('لم يُرسل فيديو:', (lastErr && lastErr.message) || lastErr);
-            const why = lastErr && lastErr.message ? `\nالسبب: ${String(lastErr.message).slice(0, 120)}` : '';
-            await reply(`❌ ما لقيت فيديو مناسب لـ «${query}». جرّب اسماً آخر أو اكتبه بالإنجليزية.${why}`);
+            log('لم يُرسل فيديو:', (lastErr && (lastErr.message || lastErr.error)) || lastErr);
+            if (sendFailLink) {
+                // وُجد الفيديو لكن رفعه إلى ماسنجر فشل: نرسل رابطه بدل الصمت
+                await reply(`⚠️ وجدت الفيديو لكن تعذّر رفعه إلى ماسنجر.\nهذا رابطه:\n${sendFailLink}`);
+            } else {
+                const m = lastErr && (lastErr.message || lastErr.error);
+                const why = m ? `\nالسبب: ${String(m).slice(0, 120)}` : '';
+                await reply(`❌ ما لقيت فيديو مناسب لـ «${query}». جرّب اسماً آخر أو اكتبه بالإنجليزية.${why}`);
+            }
         }
+        // نحذف رسالة الانتظار بعد وصول النتيجة (لا قبلها) كي لا تختفي بلا أثر
+        if (waitID) { try { api.unsendMessage(waitID, () => {}); } catch (_) { /* تجاهل */ } }
     } finally {
         cleanup();
         busy.delete(threadID);
