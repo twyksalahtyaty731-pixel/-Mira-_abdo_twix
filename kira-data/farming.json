@@ -96,5 +96,13 @@
     ],
     "totalEarned": 11485,
     "totalHarvests": 24
+  },
+  "61579897066701": {
+    "level": 1,
+    "xp": 0,
+    "toolLevel": 0,
+    "field": [],
+    "totalEarned": 0,
+    "totalHarvests": 0
   }
 }
