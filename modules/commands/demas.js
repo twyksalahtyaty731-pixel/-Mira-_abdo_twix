@@ -282,6 +282,19 @@ module.exports.run = async ctx => {
     return execute(ctx, sub, args, 'main');
 };
 
+/**
+ * يتعرّف على رسالة قائمة تابعة لديماس من نصّها (بعد إعادة التشغيل). يشترط علامات خاصة بديماس وحده،
+ * حتى لا يخطف الردود على قوائم أوامر أخرى (مثل لوحات التحكم) التي قد تحمل عبارة «ردّ على هذه الرسالة برقم».
+ */
+function detectCtx(rawBody) {
+    const b = String(rawBody || '').replace(/[\u064B-\u0652]/g, '');
+    if (/↩️ رد بحرف الرتبة: E D C B A S/.test(b)) return 'gate';
+    if (/↩️ رد برقم الإ?حصائية/.test(b) && /مثال: 1 5/.test(b)) return 'alloc';
+    if (/↩️ رد برقم الغرض/.test(b) && /مثال: 1 3/.test(b)) return 'shop';
+    if (/↩️ رد على هذه الرسالة برقم/.test(b) && /\[9\] 🏆 ترتيب/.test(b) && /\[0\] 👤 ملفي/.test(b)) return 'main';
+    return null;
+}
+
 /** الردّ على رسالة من اللعبة يكمل اللعب بلا بادئة */
 module.exports.onMessage = async ({ api, event, helpers, deco, cfg, states }) => {
     if (event.type !== 'message_reply' || !event.messageReply || !event.messageReply.messageID) return false;
@@ -294,9 +307,8 @@ module.exports.onMessage = async ({ api, event, helpers, deco, cfg, states }) =>
         const rb = event.messageReply;
         let botID = '';
         try { botID = String(api.getCurrentUserID()); } catch (e) { /* تجاهل */ }
-        const body = String(rb.body || '').replace(/[\u064B-\u0652]/g, '');
-        if (!botID || String(rb.senderID || '') !== botID || !/↩️ رد على هذه الرسالة برقم|↩️ رد بحرف الرتبة|↩️ رد برقم الاحصائية|↩️ رد برقم الإحصائية|↩️ رد برقم الغرض/.test(body)) return false;
-        const c = /رد بحرف الرتبة/.test(body) ? 'gate' : /رد برقم الاحصائية|رد برقم الإحصائية/.test(body) ? 'alloc' : /رد برقم الغرض/.test(body) ? 'shop' : 'main';
+        const c = String(rb.senderID || '') === botID && botID ? detectCtx(rb.body) : null;
+        if (!c) return false;
         sess = { uid: String(event.senderID), tid: String(event.threadID), ctx: c, at: Date.now() };
     }
     if (String(event.threadID) !== sess.tid || String(event.senderID) !== sess.uid) return false;
@@ -539,4 +551,4 @@ async function execute(ctx, sub, args, sc) {
 }
 
 // للاختبار الداخلي فقط
-module.exports.__test = { newHunter, derive, fight, gainXP, xpNeed, rankIdx, GATES, WEAPONS, routeReply };
+module.exports.__test = { detectCtx, footer, newHunter, derive, fight, gainXP, xpNeed, rankIdx, GATES, WEAPONS, routeReply };
