@@ -79,8 +79,8 @@
     },
     "61583663769232": {
         "level": 7,
-        "xp": 19,
-        "points": 643,
+        "xp": 27,
+        "points": 523,
         "rank": "متدرب 🌱",
         "inventory": [],
         "lastDaily": 0
@@ -2184,6 +2184,14 @@
     "61590767818798": {
         "level": 1,
         "xp": 22,
+        "points": 100,
+        "rank": "مبتدئ ✨",
+        "inventory": [],
+        "lastDaily": 0
+    },
+    "61580480530011": {
+        "level": 1,
+        "xp": 7,
         "points": 100,
         "rank": "مبتدئ ✨",
         "inventory": [],
