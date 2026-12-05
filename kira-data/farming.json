@@ -122,6 +122,45 @@
     "level": 1,
     "xp": 0,
     "toolLevel": 0,
+    "field": [
+      {
+        "crop": "potato",
+        "plantedAt": 1796496686921
+      }
+    ],
+    "totalEarned": 0,
+    "totalHarvests": 0
+  },
+  "61572182487413": {
+    "level": 1,
+    "xp": 0,
+    "toolLevel": 0,
+    "field": [
+      {
+        "crop": "potato",
+        "plantedAt": 1796496672793
+      }
+    ],
+    "totalEarned": 0,
+    "totalHarvests": 0
+  },
+  "61565069914898": {
+    "level": 1,
+    "xp": 0,
+    "toolLevel": 0,
+    "field": [
+      {
+        "crop": "potato",
+        "plantedAt": 1796496689913
+      }
+    ],
+    "totalEarned": 0,
+    "totalHarvests": 0
+  },
+  "61595150408966": {
+    "level": 1,
+    "xp": 0,
+    "toolLevel": 0,
     "field": [],
     "totalEarned": 0,
     "totalHarvests": 0
