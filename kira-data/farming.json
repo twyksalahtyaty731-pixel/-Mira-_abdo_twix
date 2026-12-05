@@ -150,6 +150,10 @@
       {
         "crop": "corn",
         "plantedAt": 1796499832625
+      },
+      {
+        "crop": "potato",
+        "plantedAt": 1796500001612
       }
     ],
     "totalEarned": 131,
