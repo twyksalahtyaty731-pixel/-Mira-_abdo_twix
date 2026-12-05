@@ -1,89 +1,66 @@
-/**
- * 🔒 .ادمن — تفعيل/إيقاف وضع "الأدمن فقط"
- *
- * عند التفعيل، البوت يستجيب فقط للمطور وأدمن المجموعة.
- * الأعضاء العاديين لن يحصلوا على أي رد (تجاهل صامت).
- */
 const fs = require('fs-extra');
 const path = require('path');
 
-const HEADER = '⋆ 𝙈𝙄𝙍𝘼 ⋆';
-const LINE = '┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈';
 const DIR = path.join(__dirname, '..', '..', 'Heba_DB');
-const FILE = path.join(DIR, 'admin_only_mode.json');
+const FILE = path.join(DIR, 'restricted_mode.json');
 
 function readAll() {
     try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) { return {}; }
 }
 function writeAll(o) {
     fs.mkdirSync(DIR, { recursive: true });
-    const tmp = `${FILE}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(o, null, 2));
-    fs.renameSync(tmp, FILE);
+    fs.writeFileSync(FILE, JSON.stringify(o, null, 2));
 }
 
-const getInfo = (api, tid) => new Promise(resolve => {
-    try { api.getThreadInfo(tid, (err, info) => resolve(err ? null : info)); } catch (e) { resolve(null); }
-});
-const isGroupAdmin = (info, uid) => ((info && info.adminIDs) || []).some(a => String(a && a.id !== undefined ? a.id : a) === String(uid));
-
 module.exports.config = {
-    name: 'ادمن',
-    aliases: ['admin', 'وضع_الادمن'],
-    description: 'تفعيل/إيقاف وضع "الأدمن فقط" — البوت يستجيب للمطور والأدمن فقط',
-    usage: 'ادمن',
+    name: 'تقيد',
+    aliases: ['restrict'],
+    description: 'تقييد البوت للمطور فقط (بدون زخرفة)',
+    usage: 'تقيد | الغاء',
     category: 'admin',
-    cooldown: 3,
+    cooldown: 0,
     adminOnly: false
 };
 
+// دالة التشغيل العادية (إذا استخدمت البادئة مثل .تقيد)
 module.exports.run = async ({ api, event, helpers, cfg }) => {
-    const { threadID, senderID } = event;
-    const tid = String(threadID);
-    const uid = String(senderID);
+    const text = String(event.body || '').replace(cfg.getPrefix(), '').trim();
+    await handleRestrict(api, event, text, cfg, helpers);
+};
 
-    // التحقق من الصلاحيات
-    const isDev = cfg.isAdmin(uid);
-    let isAdmin = isDev;
-    if (!isAdmin) {
-        const info = await getInfo(api, tid);
-        isAdmin = isGroupAdmin(info, uid);
+// دالة التقاط الرسائل بدون بادئة
+module.exports.onMessage = async ({ api, event, helpers, cfg }) => {
+    const text = String(event.body || '').trim();
+    
+    // التحقق من الكلمات الدقيقة (بدون بادئة)
+    if (text === 'تقيد' || text === 'الغاء' || text === 'إلغاء') {
+        await handleRestrict(api, event, text, cfg, helpers);
+        return true; // تم معالجة الرسالة
     }
+    return false;
+};
 
-    if (!isAdmin) {
-        return helpers.reply(api, event, `${HEADER}\n${LINE}\n⛔ هذا الأمر للأدمن والمطور فقط\n${LINE}`);
+// دالة موحدة للمعالجة
+async function handleRestrict(api, event, text, cfg, helpers) {
+    const uid = String(event.senderID);
+    const tid = String(event.threadID);
+    
+    // التحقق من أن المستخدم هو المطور
+    if (!cfg.isAdmin(uid)) {
+        return; // تجاهل صامت لغير المطور
     }
 
     const all = readAll();
-    const current = !!all[tid];
 
-    if (current) {
-        // إيقاف
+    if (text.includes('تقيد')) {
+        all[tid] = true;
+        writeAll(all);
+        return helpers.reply(api, event, "تم تفعيل وضع التقيد لن يستجيب الا Developer");
+    } 
+    
+    if (text.includes('الغاء') || text.includes('إلغاء')) {
         delete all[tid];
         writeAll(all);
-        return helpers.reply(api, event,
-`${HEADER}
-${LINE}
-🔓 تم إيقاف وضع "الأدمن فقط"
-${LINE}
-✅ البوت الآن يستجيب لجميع الأعضاء
-${LINE}`
-        );
-    } else {
-        // تفعيل
-        all[tid] = { on: true, at: Date.now(), by: uid };
-        writeAll(all);
-        return helpers.reply(api, event,
-`${HEADER}
-${LINE}
-🔒 تم تفعيل وضع "الأدمن فقط"
-${LINE}
-👑 البوت الآن يستجيب فقط لـ:
-   • المطور
-   • أدمن المجموعة
-   
-🔇 الأعضاء العاديين لن يحصلوا على رد
-${LINE}`
-        );
+        return helpers.reply(api, event, "تم الغاء التقييد، البوت يعمل بشكل طبيعي");
     }
-};
+        }
