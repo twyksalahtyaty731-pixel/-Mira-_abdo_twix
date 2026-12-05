@@ -128,20 +128,11 @@
   },
   "61572182487413": {
     "level": 1,
-    "xp": 0,
+    "xp": 39,
     "toolLevel": 0,
-    "field": [
-      {
-        "crop": "potato",
-        "plantedAt": 1796496672793
-      },
-      {
-        "crop": "tomato",
-        "plantedAt": 1796496721902
-      }
-    ],
-    "totalEarned": 0,
-    "totalHarvests": 0
+    "field": [],
+    "totalEarned": 314,
+    "totalHarvests": 2
   },
   "61565069914898": {
     "level": 1,
