@@ -105,6 +105,21 @@ async function handleMessage(api, event) {
     const { senderID, threadID, messageID, body } = event;
     if (!body || String(senderID) === String(botID)) return;
 
+    // ═══════════════════════════════════════════════
+    // 🔒 فلتر التقييد: إذا كانت المجموعة مقيدة، يتجاهل البوت الجميع ما عدا المطور
+    // ═══════════════════════════════════════════════
+    try {
+        const restrictPath = path.join(__dirname, 'Heba_DB', 'restricted_mode.json');
+        if (fs.existsSync(restrictPath)) {
+            const restrictedData = JSON.parse(fs.readFileSync(restrictPath, 'utf8'));
+            // إذا كانت المجموعة مقيدة، والشخص ليس المطور -> تجاهل صامت
+            if (restrictedData[String(threadID)] && !cfg.isAdmin(String(senderID))) {
+                return; 
+            }
+        }
+    } catch (e) { /* تجاهل إذا لم يكن الملف موجوداً أو به خطأ */ }
+    // ═══════════════════════════════════════════════
+
     if (global.processedMessages.has(messageID)) return;
     global.processedMessages.add(messageID);
     if (global.processedMessages.size > 2000) global.processedMessages.clear();
@@ -197,7 +212,7 @@ function findFCA() {
     throw new Error('لم أجد مكتبة تسجيل الدخول. نفّذ: npm install');
 }
 
-const MQTT_BACKOFF_BASE = 3000, MQTT_BACKOFF_MAX = 600000; // الحد الأقصى للانتظار 10 دقائق
+const MQTT_BACKOFF_BASE = 3000, MQTT_BACKOFF_MAX = 600000; 
 let mqttFailures = 0, mqttDelay = MQTT_BACKOFF_BASE;
 const LOGIN_TIMEOUT = 90000;
 const FATAL = /not logged in|checkpoint|login-approval|incorrect|expired|invalid|blocked/i;
@@ -331,14 +346,13 @@ function setupSession(api, ctx) {
 async function runWithAutoReconnect(appState, ctx) {
     const login = findFCA();
 
-    // حلقة لا نهائية للبقاء حياً لأطول فترة ممكنة
     for (;;) {
         let problem;
         try {
             log.loader('جارٍ تسجيل الدخول إلى فيسبوك...');
             const api = await loginOnce(login, appState);
             appState = setupSession(api, ctx) || appState;
-            mqttFailures = 0; // تصفير الأخطاء عند النجاح
+            mqttFailures = 0; 
             mqttDelay = MQTT_BACKOFF_BASE;
 
             const drop = await listenUntilDrop(api);
@@ -351,7 +365,6 @@ async function runWithAutoReconnect(appState, ctx) {
             mqttFailures++;
             log(`فشل تسجيل الدخول (${mqttFailures}): ${problem}`, 'error');
             
-            // إذا كانت الكوكيز المحفوظة تالفة، نرجع للأصلية
             if (ctx.usingLive && FATAL.test(problem)) {
                 try { fs.unlinkSync(LIVE_PATH); } catch (e2) { }
                 try { appState = parseCookies(ctx.rawCookies); ctx.usingLive = false; liveLastJson = ''; log('الكوكيز المحفوظة لم تعد صالحة، أعود للكوكيز الأصلية', 'warn'); }
@@ -359,11 +372,10 @@ async function runWithAutoReconnect(appState, ctx) {
             }
         }
 
-        // 🔴 التغيير الأهم: لا نغلق البوت أبداً، بل ننتظر ونحاول مجدداً
         if (mqttFailures >= 10) {
             log(`⚠️ تكرر فشل الاتصال 10 مرات. سأنتظر 10 دقائق كاملة قبل المحاولة مجدداً لحماية الحساب من الحظر.`, 'warn');
             await sleep(600000); 
-            mqttFailures = 0; // تصفير العداد بعد الانتظار الطويل
+            mqttFailures = 0; 
         } else {
             log.loader(`إعادة المحاولة بعد ${Math.round(mqttDelay / 1000)} ثانية...`);
             await sleep(mqttDelay);
