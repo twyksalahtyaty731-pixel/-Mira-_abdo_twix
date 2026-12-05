@@ -139,6 +139,10 @@
       {
         "crop": "potato",
         "plantedAt": 1796496672793
+      },
+      {
+        "crop": "tomato",
+        "plantedAt": 1796496721902
       }
     ],
     "totalEarned": 0,
