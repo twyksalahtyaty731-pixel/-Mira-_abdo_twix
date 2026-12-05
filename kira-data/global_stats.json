@@ -1199,7 +1199,7 @@
     },
     "61596216844620": {
         "level": 6,
-        "xp": 265,
+        "xp": 275,
         "points": 1500,
         "rank": "متدرب 🌱",
         "inventory": [],
@@ -1343,16 +1343,16 @@
     },
     "61596466953538": {
         "level": 3,
-        "xp": 196,
+        "xp": 206,
         "points": 200,
         "rank": "مبتدئ ✨",
         "inventory": [],
         "lastDaily": 0
     },
     "61596870921277": {
-        "level": 2,
-        "xp": 195,
-        "points": 150,
+        "level": 3,
+        "xp": 7,
+        "points": 200,
         "rank": "مبتدئ ✨",
         "inventory": [],
         "lastDaily": 0
@@ -2440,6 +2440,14 @@
     "61596605147290": {
         "level": 1,
         "xp": 11,
+        "points": 100,
+        "rank": "مبتدئ ✨",
+        "inventory": [],
+        "lastDaily": 0
+    },
+    "61593461491490": {
+        "level": 1,
+        "xp": 14,
         "points": 100,
         "rank": "مبتدئ ✨",
         "inventory": [],
