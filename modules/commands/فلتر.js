@@ -61,7 +61,7 @@ const EXACT = new Set([
     'شرموط', 'شرموطه', 'شراميط', 'عرص', 'معرص', 'عرصه', 'قحبه', 'قحاب', 'قحبة',
     'عاهره', 'عاهر', 'زانيه', 'ديوث', 'ديوس', 'خول', 'لوطي', 'لواط',
     'سكس', 'بزاز', 'بزازك', 'مص', 'امص', 'مصي', 'سحاق', 'سحاقيه', 'شاذ',
-    'احا', 'احه', 'ابن المتناكه',
+    'ابن المتناكه',
     // لعن
     'لعن', 'يلعن', 'العن', 'لعنك', 'لعنه', 'ملعون', 'ملعونه', 'يلعنك', 'ياخرا',
     // إنجليزي
@@ -140,6 +140,48 @@ const getName = (api, uid) => new Promise(resolve => {
         });
     } catch (e) { resolve('العضو'); }
 });
+
+const getNames = (api, ids) => new Promise(resolve => {
+    try {
+        api.getUserInfo(ids.map(String), (err, data) => {
+            const out = {};
+            for (const id of ids) out[id] = (!err && data && data[id] && data[id].name) ? data[id].name : 'مشرف';
+            resolve(out);
+        });
+    } catch (e) { resolve(Object.fromEntries(ids.map(id => [id, 'مشرف']))); }
+});
+
+// ───── تنبيه المشرفين عندما لا يكون البوت أدمن (فلا يستطيع الطرد) ─────
+const ALERT_GAP = 3 * 60 * 1000;      // تنبيه واحد لكل مخالف كل 3 دقائق (لمنع الإزعاج)
+const alerted = new Map();
+const MAX_MENTIONS = 20;
+
+async function alertAdmins(api, info, threadID, offenderID, offenderName, reasonLine) {
+    const key = `${threadID}:${offenderID}`;
+    const now = Date.now();
+    if (now - (alerted.get(key) || 0) < ALERT_GAP) return false;
+    alerted.set(key, now);
+    if (alerted.size > 500) alerted.delete(alerted.keys().next().value);
+
+    let botID = ''; try { botID = String(api.getCurrentUserID()); } catch (e) {}
+    const adminIDs = ((info && info.adminIDs) || []).map(a => String(a.id || a))
+        .filter(id => id && id !== botID && id !== String(offenderID)).slice(0, MAX_MENTIONS);
+    const names = adminIDs.length ? await getNames(api, adminIDs) : {};
+
+    let body = '🚨 تنبيه للمشرفين';
+    const mentions = [];
+    for (const id of adminIDs) {
+        body += ' ';
+        mentions.push({ tag: '@' + names[id], id, fromIndex: body.length });
+        body += '@' + names[id];
+    }
+    body += '\n━━━━━━━━━━━━\n👤 ';
+    mentions.push({ tag: '@' + offenderName, id: String(offenderID), fromIndex: body.length });
+    body += '@' + offenderName;
+    body += `\n📝 ${reasonLine}\n━━━━━━━━━━━━\n⛔ لازم ينطرد بس ما قدرت لأني مش أدمن بالمجموعة.\nارفعوني أدمن أو اطردوه أنتو.`;
+    api.sendMessage({ body, mentions }, threadID);
+    return true;
+}
 
 const kick = (api, uid, threadID) => new Promise(resolve => {
     try {
@@ -306,6 +348,18 @@ async function monitor({ api, event, cfg }) {
     const name = await getName(api, uid);
     const mention = { tag: `@${name}`, id: uid };
 
+    // البوت ليس أدمن → لا يستطيع الطرد: ننبّه المشرفين (مع الإنذار يُحسب العدّاد كالمعتاد)
+    let botID = ''; try { botID = String(api.getCurrentUserID()); } catch (e) {}
+    const botIsAdmin = !!info && ((info.adminIDs || []).some(a => String(a.id || a) === botID));
+    if (info && !botIsAdmin) {
+        if (rec.count >= limit) delete state.warns[key]; else state.warns[key] = rec;
+        saveState(state);
+        const reason = rec.count >= limit ? `كلام بذيء وقلة ادب (تكرر منه ${rec.count} مرات)` : 'كلام بذيء وقلة ادب';
+        await alertAdmins(api, info, event.threadID, uid, name, reason);
+        console.log(`[فلتر] 🚨 تنبيه للمشرفين بخصوص ${uid} في ${tid} (البوت ليس أدمن)`);
+        return false;
+    }
+
     if (rec.count >= limit) {
         delete state.warns[key];
         saveState(state);
@@ -313,8 +367,9 @@ async function monitor({ api, event, cfg }) {
         const err = await kick(api, uid, event.threadID);
         if (err) {
             console.log(`[فلتر] ❌ فشل طرد ${uid}:`, err.error || err.message || err);
-            api.sendMessage(
-                { body: `${HEADER}\n${LINE}\n🚷 @${name} كرر المخالفة\n❌ تعذر الطرد، تأكد أن البوت أدمن في المجموعة`, mentions: [mention] },
+            const sent = await alertAdmins(api, info, event.threadID, uid, name, `كلام بذيء وقلة ادب (تكرر منه ${rec.count} مرات)`).catch(() => false);
+            if (!sent) api.sendMessage(
+                { body: `${HEADER}\n${LINE}\n🚷 @${name} كرر المخالفة\n❌ تعذر طرده`, mentions: [mention] },
                 event.threadID
             );
         } else {
