@@ -20,5 +20,39 @@
     "lastOp": 1796742443694,
     "lastCampaign": 0,
     "lastInvasion": 1796739495526
+  },
+  "61597340423640": {
+    "points": 50000,
+    "reputation": 0,
+    "heat": 0,
+    "territories": [
+      {
+        "name": "الأحياء الفقيرة 🇲🇦 الدار البيضاء",
+        "level": 1
+      }
+    ],
+    "allies": [
+      "المحامي شين ⚖"
+    ],
+    "gangs": [
+      "عصابة الشوارع 🥷"
+    ],
+    "equipment": [
+      "مسدس 9 ملم 🔫"
+    ],
+    "effects": [],
+    "stats": {
+      "ops": 0,
+      "fails": 0,
+      "raids": 0,
+      "loot": 0,
+      "bribes": 0,
+      "campaigns": 0,
+      "invasions": 0
+    },
+    "lastOp": 0,
+    "lastCampaign": 0,
+    "lastInvasion": 0,
+    "lastIncomeTime": 1796745103036
   }
 }
