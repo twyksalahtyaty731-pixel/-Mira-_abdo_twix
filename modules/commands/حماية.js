@@ -1,16 +1,5 @@
 /**
  * 🛡 حماية_الادمنز — يحمي قائمة المسؤولين في المجموعة:
- *   • من يرفع أحداً أدمن: يُزال الأدمن الجديد ويُعزل من رفعه.
- *   • من يُزيل أدمناً: يُعاد الأدمن إلى منصبه ويُعزل من أزاله.
- * المستثنون: المطور، والمسموح لهم، والبوت نفسه، ومن يستقيل بنفسه.
- *
- *   حماية_الادمنز             عرض الحالة
- *   حماية_الادمنز تفعيل       تفعيل الحماية في هذه المجموعة
- *   حماية_الادمنز ايقاف       إيقافها
- *   حماية_الادمنز سماح <id>   (أو بالرد على رسالته) يسمح له بتغيير الأدمنز
- *   حماية_الادمنز منع <id>    يلغي السماح
- *   حماية_الادمنز قائمة       المسموح لهم
- * للمطور فقط. الإعدادات في Heba_DB/admin_guard.json فتبقى مع المزامنة.
  */
 const fs = require('fs');
 const path = require('path');
@@ -43,17 +32,19 @@ const frame = lines => [TOP, TITLE, SEP, ...lines.map(l => '┇ ' + l), TOP].joi
 
 const delay = ms => new Promise(r => setTimeout(r, ms));
 const say = (api, msg, tid, replyTo) => new Promise(r => { try { api.sendMessage(msg, tid, () => r(), replyTo); } catch (_) { r(); } });
+
 const setAdmin = (api, tid, uid, status) => new Promise(resolve => {
     try { api.changeAdminStatus(String(tid), String(uid), status, err => resolve(err ? String(err.error || err.message || err) : null)); }
     catch (e) { resolve(String(e.message || e)); }
 });
+
 async function nameOf(api, helpers, uid) {
     try { const n = helpers && helpers.getName ? await helpers.getName(api, String(uid)) : ''; if (n) return String(n).slice(0, 40); } catch (_) { /* تجاهل */ }
     return String(uid);
 }
 
-const seen = new Map();          // منع معالجة نفس الحدث مرتين
-const punished = new Map();      // tid:author -> وقت آخر عزل (رسالة واحدة لكل مخالف خلال دقيقة)
+const seen = new Map();          
+const punished = new Map();      
 setInterval(() => {
     const now = Date.now();
     for (const [k, t] of seen) if (now - t > 120000) seen.delete(k);
@@ -62,9 +53,16 @@ setInterval(() => {
 
 /* ───────── الحماية نفسها ───────── */
 module.exports.onEvent = async ({ api, event, helpers, cfg }) => {
+    // التحقق من نوع الحدث
     if (!event || event.type !== 'event' || event.logMessageType !== 'log:thread-admins') return;
+
+    // 🛠️ سجل في الكونسول لمعرفة ما إذا كان الحدث يصل أم لا
+    console.log(`[حماية_الادمنز] 📥 وصل حدث:`, JSON.stringify(event.logMessageData));
+
     const data = event.logMessageData || {};
-    const kind = String(data.ADMIN_EVENT);
+    // دعم كلا الصيغتين للأمان
+    const kind = String(data.ADMIN_EVENT || data.admin_event || '').toLowerCase();
+    
     if (kind !== 'add_admin' && kind !== 'remove_admin') return;
 
     const tid = String(event.threadID), target = String(data.TARGET_ID || ''), author = String(event.author || '');
@@ -76,21 +74,29 @@ module.exports.onEvent = async ({ api, event, helpers, cfg }) => {
     let botID = ''; try { botID = String(api.getCurrentUserID()); } catch (_) { /* تجاهل */ }
     const isDev = uid => { try { return !!(cfg && cfg.isAdmin && cfg.isAdmin(String(uid))); } catch (_) { return false; } };
 
-    if (author === botID) return;                                   // تغيير من البوت نفسه (يمنع التكرار)
-    if (target === botID) return;                                   // رفع/إزالة البوت نفسه
-    if (isDev(author) || (t.allow || []).includes(author)) return; // المطور والمسموح لهم
-    if (kind === 'add_admin' && isDev(target)) return;             // رفع المطور مسموح
-    if (kind === 'remove_admin' && author === target) return;      // استقالة شخص بنفسه
+    if (author === botID) return;                                   
+    if (target === botID) return;                                   
+    if (isDev(author) || (t.allow || []).includes(author)) return; 
+    if (kind === 'add_admin' && isDev(target)) return;             
+    if (kind === 'remove_admin' && author === target) return;      
 
     const key = `${kind}:${tid}:${target}:${event.timestamp || ''}`;
     if (seen.has(key)) return;
     seen.set(key, Date.now());
 
-    // 1) التراجع عن المخالفة: إزالة الأدمن الجديد، أو إعادة المُزال
     const adding = kind === 'add_admin';
+    
+    // التحقق مما إذا كان البوت أدمن (لكي يعرف أنه يستطيع تغيير الصلاحيات)
+    let botIsAdmin = false;
+    try {
+        const threadInfo = await new Promise(r => api.getThreadInfo(tid, (e, info) => r(e ? null : info)));
+        botIsAdmin = (threadInfo.adminIDs || []).some(a => String(a.id || a) === botID);
+    } catch (e) {}
+
+    // 1) التراجع عن المخالفة
     const e1 = await setAdmin(api, tid, target, !adding);
 
-    // 2) عزل المخالف (مرة واحدة لكل شخص خلال دقيقة، والرسالة كذلك)
+    // 2) عزل المخالف
     const pk = `${tid}:${author}`;
     if (!author || punished.has(pk)) return;
     punished.set(pk, Date.now());
@@ -98,10 +104,17 @@ module.exports.onEvent = async ({ api, event, helpers, cfg }) => {
     const e2 = await setAdmin(api, tid, author, false);
 
     const [an, tn] = await Promise.all([nameOf(api, helpers, author), nameOf(api, helpers, target)]);
+    
     const lines = adding
         ? ['🚫 لا يُسمح بإضافة أدمنز جدد', e1 ? '⚠️ تعذّرت إزالة الأدمن الجديد' : '✅ تمت إزالة الأدمن الجديد']
         : ['🚫 لا يُسمح بإزالة أي مسؤول', e1 ? '⚠️ تعذّرت إعادة المسؤول' : '✅ تمت إعادة المسؤول إلى منصبه'];
-    lines.push(e2 ? '⚠️ تعذّر عزل المخالف (قد يكون منشئ المجموعة)' : '⚖ تم عزل المخالف كعقاب');
+
+    // إضافة تنبيه إذا لم يكن البوت أدمن
+    if (!botIsAdmin) {
+        lines.push('⚠️ البوت ليس أدمن بالمجموعة!');
+    } else {
+        lines.push(e2 ? '⚠️ تعذّر عزل المخالف (قد يكون منشئ المجموعة)' : '⚖ تم عزل المخالف كعقاب');
+    }
 
     const head = [TOP, TITLE, SEP, ...lines.map(l => '┇ ' + l)].join('\n') + '\n';
     let body = head + '┇ 👤 المخالف: ';
@@ -109,6 +122,7 @@ module.exports.onEvent = async ({ api, event, helpers, cfg }) => {
     body += an + `\n┇ ${adding ? '🎯 المضاف' : '👑 المسؤول'}: `;
     tags.push({ tag: tn, id: target, fromIndex: body.length });
     body += tn + '\n' + TOP;
+    
     await say(api, { body, mentions: tags }, tid);
 };
 
