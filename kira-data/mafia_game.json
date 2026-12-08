@@ -10,14 +10,14 @@
     "lastInvasion": 1796739412379
   },
   "61589934457318": {
-    "points": 1090,
-    "reputation": 50,
-    "heat": 40,
+    "points": 1290,
+    "reputation": 60,
+    "heat": 55,
     "weapons": [],
     "territories": [
       "slums"
     ],
-    "lastOp": 0,
+    "lastOp": 1796742443694,
     "lastCampaign": 0,
     "lastInvasion": 1796739495526
   }
