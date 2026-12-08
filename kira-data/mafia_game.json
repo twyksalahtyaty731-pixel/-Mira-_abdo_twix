@@ -1,24 +1,22 @@
 {
   "61595522514650": {
-    "points": 1000,
-    "reputation": 0,
-    "heat": 0,
+    "points": 1300,
+    "reputation": 50,
+    "heat": 40,
     "weapons": [],
     "territories": [
       "slums"
     ],
     "lastOp": 0,
     "lastCampaign": 0,
-    "lastInvasion": 0
+    "lastInvasion": 1796739412379
   },
   "61589934457318": {
-    "points": 1000,
+    "points": 700,
     "reputation": 0,
     "heat": 0,
     "weapons": [],
-    "territories": [
-      "slums"
-    ],
+    "territories": [],
     "lastOp": 0,
     "lastCampaign": 0,
     "lastInvasion": 0
