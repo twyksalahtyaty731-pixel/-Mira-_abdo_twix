@@ -106,6 +106,21 @@ async function handleMessage(api, event) {
     if (!body || String(senderID) === String(botID)) return;
 
     // ═══════════════════════════════════════════════
+    // 🚫 فلتر الحظر (Banned Users)
+    // ═══════════════════════════════════════════════
+    try {
+        const banPath = path.join(__dirname, 'Heba_DB', 'banned_users.json');
+        if (fs.existsSync(banPath)) {
+            const bannedData = JSON.parse(fs.readFileSync(banPath, 'utf8'));
+            // إذا كان المستخدم محظوراً وليس المطور -> تجاهل صامت
+            if (bannedData[String(senderID)] && !cfg.isAdmin(String(senderID))) {
+                return; 
+            }
+        }
+    } catch (e) { /* تجاهل إذا لم يكن الملف موجوداً أو به خطأ */ }
+    // ═══════════════════════════════════════════════
+
+    // ═══════════════════════════════════════════════
     // 🔒 فلتر التقييد: إذا كانت المجموعة مقيدة، يتجاهل البوت الجميع ما عدا المطور
     // ═══════════════════════════════════════════════
     try {
