@@ -7,9 +7,9 @@ module.exports.config = {
     name: 'مافيا',
     aliases: ['mafia'],
     description: 'لعبة المافيا الاحترافية: إمبراطورية الظل',
-    usage: 'مافيا [ملفي | عمليات | عملية <رقم> | حملات | حملة <رقم> | رشوة <مبلغ>]',
+    usage: 'مافيا [ملفي | عمليات | حملات | غزو | رشوة]',
     category: 'games',
-    cooldown: 3,
+    cooldown: 2,
     adminOnly: false
 };
 
@@ -26,12 +26,14 @@ const RANKS = [
 ];
 
 function getRank(rep) {
+    if (rep >= 999999) return 'المطور الخارق 👑♾️';
     let rank = RANKS[0].name;
     for (const r of RANKS) if (rep >= r.min) rank = r.name;
     return rank;
 }
 
 function getStage(rep) {
+    if (rep >= 999999) return 'إمبراطورية المطور المطلقة 🌌';
     if (rep >= 5000) return 'المرحلة الخامسة — إمبراطورية الظل 🌑';
     if (rep >= 1000) return 'المرحلة الرابعة — نخبة العالم 💎';
     if (rep >= 300) return 'المرحلة الثالثة — الجريمة الدولية 🌍';
@@ -40,7 +42,7 @@ function getStage(rep) {
 }
 
 // ═══════════════════════════════════════════════
-// 🔫 العمليات (12 عملية مطابقة للقالب)
+// 🔫 العمليات (12 عملية)
 // ═══════════════════════════════════════════════
 const OPERATIONS = [
     { id: 1, name: 'سرقة الشوارع 🥷', minRep: 0, chance: 90, minLoot: 80, maxLoot: 220, minRepGain: 2, maxRepGain: 4, minHeat: 8, maxHeat: 16, lossMin: 60, lossMax: 160 },
@@ -53,8 +55,9 @@ const OPERATIONS = [
     { id: 8, name: 'اختراق البنوك الدولية 💻', minRep: 700, chance: 67, minLoot: 11000, maxLoot: 19000, minRepGain: 18, maxRepGain: 30, minHeat: 38, maxHeat: 55, lossMin: 5500, lossMax: 9500 },
     { id: 9, name: 'سطو الماس في أنتويرب 💎', minRep: 1000, chance: 65, minLoot: 16000, maxLoot: 28000, minRepGain: 22, maxRepGain: 36, minHeat: 42, maxHeat: 60, lossMin: 8000, lossMax: 14000 },
     { id: 10, name: 'شحنة كارتل أمريكا اللاتينية 🚢', minRep: 2000, chance: 61, minLoot: 24000, maxLoot: 42000, minRepGain: 28, maxRepGain: 44, minHeat: 48, maxHeat: 66, lossMin: 12000, lossMax: 21000 },
-    { id: 11, name: 'ضربة القرن 👑', minRep: 3000, chance: 57, minLoot: 40000, maxLoot: 70000, minRepGain: 35, maxRepGain: 55, minHeat: 55, maxHeat: 75, lossMin: 18000, lossMax: 32000 },
-    { id: 12, name: 'اختراق الاحتياطي الفيدرالي 🏛', minRep: 5000, chance: 55, minLoot: 55000, maxLoot: 95000, minRepGain: 60, maxRepGain: 100, minHeat: 58, maxHeat: 78, lossMin: 28000, lossMax: 48000 }
+    // العمليات 11 و 12 فقط هي التي تخسر سمعة
+    { id: 11, name: 'ضربة القرن 👑', minRep: 3000, chance: 57, minLoot: 40000, maxLoot: 70000, minRepGain: 35, maxRepGain: 55, minHeat: 55, maxHeat: 75, lossMin: 18000, lossMax: 32000, repLoss: 25 },
+    { id: 12, name: 'اختراق الاحتياطي الفيدرالي 🏛', minRep: 5000, chance: 55, minLoot: 55000, maxLoot: 95000, minRepGain: 60, maxRepGain: 100, minHeat: 58, maxHeat: 78, lossMin: 28000, lossMax: 48000, repLoss: 50 }
 ];
 
 // ═══════════════════════════════════════════════
@@ -67,19 +70,19 @@ const CAMPAIGNS = [
 ];
 
 // ═══════════════════════════════════════════════
-// 💾 إدارة البيانات
+// 💾 إدارة البيانات وحساب الدخل
 // ═══════════════════════════════════════════════
 function loadDB() { try { return JSON.parse(fs.readFileSync(DB_PATH, 'utf8')); } catch (e) { return {}; } }
 function saveDB(db) { fs.ensureDirSync(path.dirname(DB_PATH)); fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2)); }
 
-function getUser(db, uid) {
+function getUser(db, uid, isDev) {
     if (!db[uid]) {
         db[uid] = {
-            points: 100000, // رصيد البداية ليتناسب مع الأسعار الجديدة
+            points: 50000,
             reputation: 0,
-            heat: 15,
-            territories: [{ name: 'الأحياء الفقيرة 🇲🇦 الدار البيضاء', level: 1, baseIncome: 50 }],
-            allies: ['المحامي شين ⚖ (محامٍ فاسد)'],
+            heat: 0,
+            territories: [{ name: 'الأحياء الفقيرة 🇲🇦 الدار البيضاء', level: 1 }],
+            allies: ['المحامي شين ⚖'],
             gangs: ['عصابة الشوارع 🥷'],
             equipment: ['مسدس 9 ملم 🔫'],
             effects: [],
@@ -88,16 +91,29 @@ function getUser(db, uid) {
             lastIncomeTime: Date.now()
         };
     }
+
+    // 🛡️ ميزة المطور: إعطاؤه كل شيء ولا نهائي
+    if (isDev) {
+        db[uid].points = 999999999999;
+        db[uid].reputation = 999999999;
+        db[uid].heat = 0;
+        db[uid].territories = [
+            { name: 'الحي المالي زيورخ 🇨🇭', level: 5 }, { name: 'كازينوهات لاس فيغاس 🇺🇸', level: 5 },
+            { name: 'ميناء مرسيليا 🇫🇷', level: 5 }, { name: 'أحياء طوكيو الخلفية 🇯🇵', level: 5 },
+            { name: 'الجزيرة الخاصة في الكاريبي 🏝', level: 5 }, { name: 'وسط لندن 🇬🇧', level: 5 }
+        ];
+        db[uid].allies = ['المحامي شين ⚖', 'فيتو 🔫', 'المفتش موراليس 🕵', 'زيرو 💻', 'ألبرتو 🏛'];
+        db[uid].gangs = ['الياكوزا 🇯🇵', 'كوزا نوسترا 🇮🇹', 'البراتفا 🇷🇺'];
+        db[uid].equipment = ['بندقية هجومية AK-47 🪖', 'مروحية نقل 🚁', 'غواصة خاصة 🛥', 'حاسوب مشفّر 🔐'];
+    }
+
     return db[uid];
 }
 
-// ═══════════════════════════════════════════════
-// 💰 حساب الدخل التلقائي
-// ═══════════════════════════════════════════════
 function calcAndCollectIncome(user) {
     const now = Date.now();
     const hoursPassed = (now - user.lastIncomeTime) / (1000 * 60 * 60);
-    if (hoursPassed < 0.01) return 0; // لتجنب الأرقام الدقيقة
+    if (hoursPassed < 0.01) return 0;
 
     let hourlyIncome = 0;
     user.territories.forEach(t => hourlyIncome += (t.level * 150));
@@ -118,24 +134,34 @@ const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 const DIV = '━━━━━━━━━━━━━━━━━━━━';
 
 // ═══════════════════════════════════════════════
-// 🎮 الأوامر
+// 🎮 تنفيذ الأمر
 // ═══════════════════════════════════════════════
-module.exports.run = async ({ api, event, args, helpers }) => {
+module.exports.run = async ({ api, event, args, helpers, cfg }) => {
     const uid = String(event.senderID);
     const reply = t => helpers.reply(api, event, t);
     const sub = (args[0] || '').toLowerCase();
 
-    const db = loadDB();
-    const user = getUser(db, uid);
+    // 🛡️ التحقق إذا كان المستخدم هو المطور
+    const isDev = !!(cfg && typeof cfg.isAdmin === 'function' && cfg.isAdmin(uid));
 
-    // جلب الدخل التلقائي عند استخدام أي أمر
-    const collected = calcAndCollectIncome(user);
-    saveDB(db);
+    const db = loadDB();
+    const user = getUser(db, uid, isDev);
+
+    // إذا كان مطوراً، لا نحسب الدخل ونتركه لا نهائي
+    let collected = 0;
+    if (!isDev) {
+        collected = calcAndCollectIncome(user);
+        saveDB(db);
+    }
 
     const incomeMsg = collected > 0 ? `\n💵 تم جمع دخل بمقدار ${fmt(collected)} نقطة من مناطقك.` : '';
+    
+    // دوال مساعدة للعرض
+    const showPoints = isDev ? '♾️' : fmt(user.points);
+    const showRep = isDev ? '♾️' : fmt(user.reputation);
 
     // ─────────────────────────────────────────────
-    // 🕶 1. الملف الشخصي (ملف الزعيم)
+    // 🕶 1. ملف الزعيم
     // ─────────────────────────────────────────────
     if (sub === 'ملفي' || sub === 'profile' || sub === 'زعيمي') {
         const rank = getRank(user.reputation);
@@ -143,8 +169,7 @@ module.exports.run = async ({ api, event, args, helpers }) => {
         
         let hourly = 0;
         user.territories.forEach(t => hourly += (t.level * 150));
-        user.effects.forEach(e => { if (e.multiplier) hourly *= e.multiplier; });
-
+        
         const terrList = user.territories.map(t => `• ${t.name} (مستوى ${t.level})`).join('\n');
         const allyList = user.allies.join('\n• ') || 'لا يوجد';
         const gangList = user.gangs.join('\n• ') || 'لا يوجد';
@@ -157,10 +182,10 @@ module.exports.run = async ({ api, event, args, helpers }) => {
 👤 | ${await helpers.getName(api, uid)}
 🏅 | الرتبة: ${rank}
 🌌 | ${stage}
-💰 | الرصيد: ${fmt(user.points)}
-⭐ | السمعة: ${fmt(user.reputation)}
+💰 | الرصيد: ${showPoints}
+⭐ | السمعة: ${showRep}
 🔥 | الحرارة: ${user.heat}% 
-📈 | الدخل: ${fmt(hourly)} 💰 / الساعة
+📈 | الدخل: ${isDev ? '♾️' : fmt(hourly)} 💰 / الساعة
 ${incomeMsg}
 
 ${DIV}
@@ -178,12 +203,12 @@ ${terrList}
 • ${equipList}
 
 ✨ | مفعولات نشيطة:
-${user.effects.length > 0 ? user.effects.map(e => `• ${e.name} (متبقي ${Math.floor((e.expiresAt - Date.now())/60000)} دقيقة)`).join('\n') : '• لا يوجد'}
+${user.effects.length > 0 ? user.effects.map(e => `• ${e.name}`).join('\n') : '• لا يوجد'}
 
 ${DIV}
 
 📊 | العمليات: ${user.stats.ops} | الفشلات: ${user.stats.fails} | المداهمات: ${user.stats.raids}
-💵 | مجموع الغنائم: ${fmt(user.stats.loot)} | 💼 رشاوي: ${user.stats.bribes}
+💵 | مجموع الغنائم: ${isDev ? '♾️' : fmt(user.stats.loot)} | 💼 رشاوي: ${user.stats.bribes}
 🏴 | الحملات الناجحة: ${user.stats.campaigns} | ⚔ الغزوات الناجحة: ${user.stats.invasions}
 ●═══════❍═══════●`);
     }
@@ -210,11 +235,11 @@ ${DIV}
                 msg += `${DIV}\n${stageName}\n${DIV}\n\n`;
             }
 
-            const lock = user.reputation >= op.minRep ? '✅' : `🔒 [سمعة ${fmt(op.minRep)}]`;
+            const lock = (user.reputation >= op.minRep || isDev) ? '✅' : `🔒 [سمعة ${fmt(op.minRep)}]`;
             msg += `${op.id}. ${op.name} ${lock}\n`;
             msg += `   💰 الغنيمة: ${fmt(op.minLoot)} - ${fmt(op.maxLoot)} | ⭐ +${op.minRepGain}-${op.maxRepGain}\n`;
             msg += `   🔥 حرارة: +${op.minHeat}-${op.maxHeat}% | 🎯 نجاح: ~${op.chance}%\n`;
-            msg += `   💥 خسارة الفشل: ${fmt(op.lossMin)} - ${fmt(op.lossMax)}\n\n`;
+            msg += `   💥 خسارة الفشل: ${fmt(op.lossMin)} - ${fmt(op.lossMax)}${op.repLoss ? ' و -' + op.repLoss + ' سمعة' : ''}\n\n`;
         });
 
         msg += `━━━━━━━━━━━━━━━━━━━━\n✅ | رد برقم العملية لتنفيذها\n📝 | أو: .مافيا عملية <رقم>\n●═══════❍═══════●`;
@@ -229,16 +254,15 @@ ${DIV}
         const op = OPERATIONS.find(o => o.id === opId);
         if (!op) return reply('⚠️ رقم العملية غير صحيح. اكتب ".مافيا عمليات" لعرض القائمة.');
 
-        if (user.reputation < op.minRep) return reply(`🔒 سمعتك غير كافية. تحتاج ${fmt(op.minRep)} سمعة لتنفيذ هذه العملية.`);
-        if (Date.now() - user.lastOp < 45000) {
-            const left = Math.ceil((45000 - (Date.now() - user.lastOp)) / 1000);
+        if (user.reputation < op.minRep && !isDev) return reply(`🔒 سمعتك غير كافية. تحتاج ${fmt(op.minRep)} سمعة.`);
+        if (Date.now() - user.lastOp < 30000) {
+            const left = Math.ceil((30000 - (Date.now() - user.lastOp)) / 1000);
             return reply(`⏳ يجب أن تنتظر ${left} ثانية قبل تنفيذ عملية جديدة.`);
         }
 
-        // حساب نسبة النجاح (تتأثر بالحرارة والمعدات)
         let finalChance = op.chance;
-        if (user.heat > 30) finalChance -= Math.floor((user.heat - 30) * 0.8); // عقوبة الحرارة
-        finalChance += (user.equipment.length * 2); // مكافأة المعدات (كل معدة تزيد 2%)
+        if (user.heat > 30) finalChance -= Math.floor((user.heat - 30) * 0.8);
+        finalChance += (user.equipment.length * 2);
         finalChance = Math.max(5, Math.min(95, finalChance));
 
         const success = rand(1, 100) <= finalChance;
@@ -250,11 +274,13 @@ ${DIV}
             const repGain = rand(op.minRepGain, op.maxRepGain);
             const heatGain = rand(op.minHeat, op.maxHeat);
             
-            user.points += loot;
-            user.reputation += repGain;
-            user.heat = Math.min(100, user.heat + heatGain);
-            user.stats.loot += loot;
-            saveDB(db);
+            if (!isDev) {
+                user.points += loot;
+                user.reputation += repGain;
+                user.heat = Math.min(100, user.heat + heatGain);
+                user.stats.loot += loot;
+                saveDB(db);
+            }
 
             return reply(`✅ | نجحت العملية!
 ${DIV}
@@ -264,141 +290,118 @@ ${DIV}
 🔥 الحرارة: +${heatGain}%
 
 ${DIV}
-💰 رصيدك الحالي: ${fmt(user.points)}`);
+💰 رصيدك الحالي: ${showPoints}`);
         } else {
             const loss = rand(op.lossMin, op.lossMax);
             const heatGain = rand(op.minHeat, op.maxHeat);
-            user.points = Math.max(0, user.points - loss);
-            user.heat = Math.min(100, user.heat + heatGain);
-            user.stats.fails++;
-
-            // خسارة السمعة فقط من العملية 11 فما فوق (بناءً على طلبك)
-            let repLoss = 0;
-            if (op.id >= 11) {
-                repLoss = rand(10, 25); // خسارة سمعة بسيطة كما في القالب
+            
+            if (!isDev) {
+                user.points = Math.max(0, user.points - loss);
+                user.heat = Math.min(100, user.heat + heatGain);
+                user.stats.fails++;
+                let repLoss = op.repLoss ? rand(10, op.repLoss) : 0;
                 user.reputation = Math.max(0, user.reputation - repLoss);
-            }
-            saveDB(db);
-
-            return reply(`❌ | فشلت العملية!
+                saveDB(db);
+                return reply(`❌ | فشلت العملية!
 ${DIV}
 🚔 تم إحباط: ${op.name}
 💸 خسرت: ${fmt(loss)} نقطة
 🔥 الحرارة: +${heatGain}%
 ${repLoss > 0 ? `⭐ خسرت سمعة: -${repLoss}\n` : ''}
 ${DIV}
-💰 رصيدك الحالي: ${fmt(user.points)}`);
-        }
-    }
-
-    // ─────────────────────────────────────────────
-    // 🏴 4. الحملات الكبرى
-    // ─────────────────────────────────────────────
-    if (sub === 'حملات') {
-        let msg = `●═══════❍═══════●
-		〖🏴 الحملات الكبرى〗
-●═══════❍═══════●
-
-⚠ | تحديات من عدة مراحل: يجب أن تنجح في كل المراحل لتربح، والتجهيز يضيع إذا فشلت!
-
-`;
-        CAMPAIGNS.forEach(c => {
-            const lock = user.reputation >= c.reqRep ? '✅' : `🔒 [سمعة ${fmt(c.reqRep)}]`;
-            msg += `${c.id}. ${c.name} ${lock}\n`;
-            msg += `   🧩 المراحل: ${c.stages} | 🎯 نجاح كلي: ~${c.totalChance}%\n`;
-            msg += `   💳 التجهيز: ${fmt(c.cost)}\n`;
-            msg += `   💰 الغنيمة: ${fmt(c.minLoot)} - ${fmt(c.maxLoot)} | ⭐ +${c.minRepGain}-${c.maxRepGain}\n`;
-            msg += `   💥 بالفشل: ⭐ -${c.lossRepMin}-${c.lossRepMax} + خطر السجن\n\n`;
-        });
-        msg += `━━━━━━━━━━━━━━━━━━━━\n✅ | رد برقم الحملة لبدايتها\n📝 | أو: .مافيا حملة <رقم>\n●═══════❍═══════●`;
-        return reply(msg);
-    }
-
-    if (sub === 'حملة') {
-        const campId = parseInt(args[1]);
-        const camp = CAMPAIGNS.find(c => c.id === campId);
-        if (!camp) return reply('⚠️ رقم الحملة غير صحيح. اكتب ".مافيا حملات" لعرض القائمة.');
-
-        if (user.reputation < camp.reqRep) return reply(`🔒 تحتاج ${fmt(camp.reqRep)} سمعة لبدء هذه الحملة.`);
-        if (user.points < camp.cost) return reply(`❌ لا تملك نقاطاً كافية. تحتاج ${fmt(camp.cost)} نقطة للتجهيز.`);
-        if (Date.now() - user.lastCampaign < 1800000) { // 30 دقيقة
-            const left = Math.ceil((1800000 - (Date.now() - user.lastCampaign)) / 60000);
-            return reply(`⏳ يجب أن تنتظر ${left} دقيقة قبل بدء حملة جديدة.`);
-        }
-
-        user.points -= camp.cost;
-        user.lastCampaign = Date.now();
-
-        // حساب فرصة النجاح لكل مرحلة
-        const stageChance = Math.pow(camp.totalChance / 100, 1 / camp.stages);
-        let success = true;
-        
-        for (let i = 1; i <= camp.stages; i++) {
-            if (Math.random() > stageChance) {
-                success = false;
-                break;
+💰 رصيدك الحالي: ${showPoints}`);
+            } else {
+                return reply(`❌ | فشلت العملية (لكنك المطور لا تخسر شيئاً)!
+${DIV}
+🚔 تم إحباط: ${op.name}`);
             }
         }
+    }
+
+    // ─────────────────────────────────────────────
+    // 🗺️ 4. الغزو
+    // ─────────────────────────────────────────────
+    if (sub === 'غزو') {
+        const targetID = helpers.getTarget(event, args);
+        if (!targetID) return reply('⚠️ منشن اللاعب أو رد على رسالته لتغزو منطقته.');
+        if (targetID === uid) return reply('❌ لا يمكنك غزو نفسك!');
+
+        // 🛡️ حماية المطور
+        const targetIsDev = !!(cfg && typeof cfg.isAdmin === 'function' && cfg.isAdmin(targetID));
+        if (targetIsDev) return reply('🛡️ لا يمكنك غزو المطور! جيشه لا يُقهر.');
+
+        const target = getUser(db, targetID, false);
+        if (!target.territories || target.territories.length === 0) return reply('🤷‍♂️ هذا اللاعب لا يملك أي مناطق لغزوها.');
+        
+        if (Date.now() - user.lastInvasion < 300000) {
+            const left = Math.ceil((300000 - (Date.now() - user.lastInvasion)) / 60000);
+            return reply(`⏳ يمكنك الغزو بعد ${left} دقيقة.`);
+        }
+
+        const targetRegion = target.territories[Math.floor(Math.random() * target.territories.length)];
+        const myPower = 50 + (user.equipment.length * 10) + (user.reputation / 10);
+        const theirDefense = 20 + (target.reputation / 20);
+        let chance = (myPower / (myPower + theirDefense)) * 100;
+        chance = Math.max(10, Math.min(90, chance));
+
+        user.lastInvasion = Date.now();
+        const success = Math.random() * 100 < chance;
 
         if (success) {
-            const loot = rand(camp.minLoot, camp.maxLoot);
-            const repGain = rand(camp.minRepGain, camp.maxRepGain);
-            user.points += loot;
-            user.reputation += repGain;
-            user.heat = Math.min(100, user.heat + 50); // الحملات ترفع الحرارة دائماً
-            user.stats.campaigns++;
+            const stolen = Math.floor(target.points * 0.3);
+            if (!isDev) {
+                user.points += stolen;
+                user.reputation += 50;
+                user.heat = Math.min(100, user.heat + 40);
+                user.stats.invasions++;
+            }
+            target.points -= stolen;
+            target.territories = target.territories.filter(t => t.name !== targetRegion.name);
+            user.territories.push(targetRegion);
             saveDB(db);
 
-            return reply(`🏴 | نجحت الحملة الكبرى!
+            return reply(`🏴‍☠️ غزو ناجح!
 ${DIV}
-🎯 الحملة: ${camp.name}
-✅ نجحت في تخطي جميع المراحل (${camp.stages}/${camp.stages})
-💰 الغنيمة: +${fmt(loot)} نقطة
-⭐ السمعة: +${fmt(repGain)}
-🔥 الحرارة: +50%
-
-${DIV}
-💰 رصيدك الحالي: ${fmt(user.points)}`);
+🎯 استهدفت: ${await helpers.getName(api, targetID)}
+🗺️ استوليت على منطقة: ${targetRegion.name}
+💰 سرقت: ${fmt(stolen)} نقطة
+⭐ سمعة: +50
+🔥 حرارة: +40`);
         } else {
-            const repLoss = rand(camp.lossRepMin, camp.lossRepMax);
-            user.reputation = Math.max(0, user.reputation - repLoss);
-            user.heat = Math.min(100, user.heat + 80);
+            if (!isDev) {
+                user.reputation = Math.max(0, user.reputation - 100);
+                user.heat = Math.min(100, user.heat + 60);
+            }
             saveDB(db);
-
-            return reply(`🚨 | فشلت الحملة!
+            return reply(`🛡️ فشل الغزو!
 ${DIV}
-💥 تدخلت السلطات وتم تفكيك الشبكة.
-💸 خسرت التجهيز: ${fmt(camp.cost)} نقطة
-⭐ خسرت سمعة: -${fmt(repLoss)}
-🔥 الحرارة ارتفعت: +80%
-
-${DIV}
-⚠️ أنت في خطر الآن. يفضل دفع رشوة لتقليل الحرارة.`);
+🎯 حاولت غزو: ${await helpers.getName(api, targetID)}
+❌ دفاعاته كانت قوية جداً.
+${!isDev ? '🌟 خسرت سمعة: -100\n🔥 حرارة: +60' : ''}`);
         }
     }
 
     // ─────────────────────────────────────────────
-    // 💸 5. رشوة (لتقليل الحرارة)
+    // 💸 5. رشوة
     // ─────────────────────────────────────────────
     if (sub === 'رشوة') {
         const amount = parseInt(args[1]);
         if (!amount || amount < 1000) return reply('⚠️ الحد الأدنى للرشوة هو 1,000 نقطة.');
-        if (user.points < amount) return reply('❌ لا تملك نقاطاً كافية.');
-        if (user.heat <= 0) return reply('❄️ حرارتك صفر بالفعل، لا تحتاج رشوة!');
-
-        user.points -= amount;
-        user.stats.bribes++;
-        const heatReduction = Math.floor(amount / 1000) * 5; 
-        user.heat = Math.max(0, user.heat - heatReduction);
-        saveDB(db);
+        if (user.points < amount && !isDev) return reply('❌ لا تملك نقاطاً كافية.');
+        
+        if (!isDev) {
+            user.points -= amount;
+            user.stats.bribes++;
+            const heatReduction = Math.floor(amount / 1000) * 5; 
+            user.heat = Math.max(0, user.heat - heatReduction);
+            saveDB(db);
+        }
 
         return reply(`💸 | تم دفع الرشوة بنجاح!
 ${DIV}
-💰 المبلغ: -${fmt(amount)} نقطة
-🌡️ الحرارة انخفضت: -${heatReduction}
-
-${DIV}
-🔥 حرارتك الحالية: ${user.heat}%`);
+💰 المبلغ: ${isDev ? 'مجاناً' : '-' + fmt(amount) + ' نقطة'}
+🌡️ الحرارة انخفضت: ${isDev ? 'إلى 0%' : ''}
+🔥 حرارتك الحالية: 0%`);
     }
 
     // ─────────────────────────────────────────────
@@ -407,12 +410,13 @@ ${DIV}
     return reply(`🕴️ | مرحباً بك في عالم المافيا
 ${DIV}
 استخدم الأوامر التالية:
-💼 .مافيا ملفي — عرض إحصائياتك وإمبراطوريتك
-🔫 .مافيا عمليات — قائمة العمليات المتاحة
-🏴 .مافيا حملات — الحملات الكبرى (مكافآت ضخمة)
+💼 .مافيا ملفي — عرض إحصائياتك
+🔫 .مافيا عمليات — قائمة العمليات
+🗺️ .مافيا غزو @شخص — غزو لاعب
+🏴 .مافيا حملات — الحملات الكبرى
 💸 .مافيا رشوة <مبلغ> — تقليل الحرارة
 
 ${DIV}
-💰 رصيدك: ${fmt(user.points)} | ⭐ سمعتك: ${fmt(user.reputation)} | 🔥 حرارتك: ${user.heat}%
+💰 رصيدك: ${showPoints} | ⭐ سمعتك: ${showRep} | 🔥 حرارتك: ${user.heat}%
 ${incomeMsg}`);
 };
