@@ -1,6 +1,16 @@
 {
   "61595522514650": {
-    "points": 1300,
+    "points": 910,
+    "reputation": 40,
+    "heat": 70,
+    "weapons": [],
+    "territories": [],
+    "lastOp": 1796739506082,
+    "lastCampaign": 0,
+    "lastInvasion": 1796739412379
+  },
+  "61589934457318": {
+    "points": 1090,
     "reputation": 50,
     "heat": 40,
     "weapons": [],
@@ -9,16 +19,6 @@
     ],
     "lastOp": 0,
     "lastCampaign": 0,
-    "lastInvasion": 1796739412379
-  },
-  "61589934457318": {
-    "points": 700,
-    "reputation": 0,
-    "heat": 0,
-    "weapons": [],
-    "territories": [],
-    "lastOp": 0,
-    "lastCampaign": 0,
-    "lastInvasion": 0
+    "lastInvasion": 1796739495526
   }
 }
