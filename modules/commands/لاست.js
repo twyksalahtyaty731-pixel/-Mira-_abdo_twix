@@ -26,42 +26,96 @@ const listSessions = new Map();
 module.exports.config = {
     name: "لاست",
     aliases: ['list_groups', 'المجموعات'],
-    version: "1.1.2",
+    version: "1.2.0",
     credits: "تويكس",
     description: "عرض المجموعات والتحكم بها (للمطور فقط)",
     usage: "لاست",
     category: "admin",
     cooldown: 5,
-    adminOnly: false // نتحقق يدوياً لنرد على غير المطور
+    adminOnly: false, // نتحقق يدوياً لنرد على غير المطور
+    override: true
 };
 
-module.exports.run = async function({ api, event, helpers, cfg }) {
+const SESSION_TTL = 60 * 60 * 1000;
+const ADD_WORDS = ['ضيفني', 'اضفني', 'أضفني', 'ضيفنى', 'ادخلني', 'أدخلني', 'add'];
+const TOP = "❛ ━━━━━･ ❪☯❫ ･━━━━━ ❜";
+
+// getThreadList: يدعم نسخ المكتبة التي تُرجع Promise والتي تستعمل callback
+const getList = (api) => new Promise((resolve, reject) => {
+    let done = false;
+    const ok = l => { if (!done) { done = true; resolve(l || []); } };
+    const bad = e => { if (!done) { done = true; reject(e); } };
+    setTimeout(() => bad(new Error('انتهت مهلة جلب المجموعات')), 30000);
+    try {
+        const r = api.getThreadList(50, null, ['INBOX'], (e, l) => (e ? bad(e) : ok(l)));
+        if (r && typeof r.then === 'function') r.then(ok, bad);
+    } catch (e) { bad(e); }
+});
+const groupsOf = async (api) => (await getList(api)).filter(g => g.isSubscribed && g.isGroup);
+
+const addToGroup = (api, userID, threadID) => new Promise((resolve) => {
+    let done = false;
+    const fin = e => { if (!done) { done = true; resolve(e || null); } };
+    setTimeout(() => fin(new Error('انتهت المهلة، قد تكون الإضافة تمت أو تنتظر موافقة')), 25000);
+    try { api.addUserToGroup(String(userID), String(threadID), (err) => fin(err)); }
+    catch (e) { fin(e); }
+});
+const errText = e => String((e && (e.error || e.message)) || e || 'خطأ غير معروف').slice(0, 140);
+
+// يضيف المطور إلى المجموعة ذات الرقم المعطى
+async function addMe(api, event, helpers, session, index) {
+    const reply = t => helpers.reply(api, event, t);
+    const g = session.groups[index];
+    if (!g) return reply(`${TOP}\n⚠️ رقـم الـمـجـمـوعـة غـيـر صـحـيـح.`);
+    const me = String(event.senderID);
+    if ((g.members || []).map(String).includes(me)) return reply(`${TOP}\n✅ أنت موجود أصلاً في هذه المجموعة:\n⪼ ${g.name}`);
+    const err = await addToGroup(api, me, g.id);
+    if (err) {
+        console.log('[لاست] فشل إضافة المطور:', errText(err));
+        return reply(`${TOP}\n❌ تعذّرت الإضافة إلى «${g.name}»\nالسبب: ${errText(err)}\n💡 قد تكون المجموعة تمنع الإضافة من الأعضاء، أو أنت غير مسموح بإضافتك من حساب البوت.`);
+    }
+    return reply(`${TOP}\n✅ تمت إضافتك إلى المجموعة:\n⪼ ${g.name}\n(إن كانت تتطلب موافقة المشرفين فستجد طلباً بانتظارهم)`);
+}
+
+module.exports.run = async function({ api, event, helpers, cfg, args }) {
     // 🔒 حماية المطور
     if (!cfg.isAdmin(String(event.senderID))) {
         return helpers.reply(api, event, "من انت ايها الفلاح ؛-؛");
     }
 
-    const topBorder = "❛ ━━━━━･ ❪☯❫ ･━━━━━ ❜";
+    const topBorder = TOP;
     const botName = "        ま MIRA  ᗷOT ま";
+
+    // مباشرة: .لاست ضيفني 3  (يستعمل آخر قائمة إن وُجدت)
+    if (ADD_WORDS.includes(String((args && args[0]) || '').toLowerCase()) && args[1]) {
+        const idx = parseInt(args[1], 10) - 1;
+        let sess = listSessions.get(String(event.senderID));
+        if (!sess || Date.now() - sess.timestamp > SESSION_TTL) {
+            try { const list = await groupsOf(api); sess = { groups: list.map(g => ({ id: g.threadID, name: g.name || 'مجموعة بدون اسم', members: g.participantIDs || [] })), timestamp: Date.now() }; }
+            catch (e) { return helpers.reply(api, event, "❌ فـشل جـلـب الـمـجـمـوعات."); }
+        }
+        return addMe(api, event, helpers, sess, idx);
+    }
     
     let menuText = `${topBorder}\n${botName}\n${topBorder}\n\n`;
     menuText += `      ⚙️ قـائـمـة الـمـجـمـوعات\n`;
     menuText += `${topBorder}\n\n`;
 
     try {
-        const inbox = await api.getThreadList(50, null, ['INBOX']);
-        const list = inbox.filter(g => g.isSubscribed && g.isGroup);
-        
-        let groupid = [], i = 1;
+        const list = await groupsOf(api);
+
+        let groupid = [], groups = [], i = 1;
 
         for (const g of list) {
-            menuText += `${i++}. ${g.name || "مجموعة بدون اسم"}\n`;
-            menuText += `⪼ أعـضـاء: ${g.participantIDs.length} | ID: ${g.threadID}\n\n`;
+            const nm = g.name || "مجموعة بدون اسم";
+            menuText += `${i++}. ${nm}\n`;
+            menuText += `⪼ أعـضـاء: ${(g.participantIDs || []).length} | ID: ${g.threadID}\n\n`;
             groupid.push(g.threadID);
+            groups.push({ id: g.threadID, name: nm, members: g.participantIDs || [] });
         }
 
         menuText += `${topBorder}\n`;
-        menuText += `💡 رد بـ (خروج أو حظر) + رقـم الـمـجـمـوعـة\n`;
+        menuText += `💡 رد بـ (خروج أو حظر أو ضيفني) + رقـم الـمـجـمـوعـة\n   مثال: ضيفني 3\n`;
         menuText += `${topBorder}`;
 
         // إرسال الرسالة وحفظ الجلسة
@@ -70,6 +124,7 @@ module.exports.run = async function({ api, event, helpers, cfg }) {
             listSessions.set(String(event.senderID), {
                 messageID: info.messageID,
                 groupid: groupid,
+                groups: groups,
                 timestamp: Date.now()
             });
         }, event.messageID);
@@ -98,9 +153,21 @@ module.exports.onMessage = async function({ api, event, helpers, cfg }) {
     const index = parseInt(arg[1]) - 1;
     
     // التأكد أن الكلمة الأولى هي حظر أو خروج
-    if (!['حظر', 'خروج', 'غادري'].includes(action)) return false;
+    if (!['حظر', 'خروج', 'غادري', ...ADD_WORDS].includes(action.toLowerCase())) return false;
 
     const session = listSessions.get(senderID);
+    if (!session || Date.now() - session.timestamp > SESSION_TTL) {
+        listSessions.delete(senderID);
+        helpers.reply(api, event, `${"❛ ━━━━━･ ❪☯❫ ･━━━━━ ❜"}\n⌛ انتهت صلاحية القائمة، اكتب «لاست» من جديد.`);
+        return true;
+    }
+    if (!cfg.isAdmin(senderID)) return false;
+
+    // ➕ إضافتك إلى المجموعة
+    if (ADD_WORDS.includes(action.toLowerCase())) {
+        await addMe(api, event, helpers, session, index);
+        return true;
+    }
     const idgr = session.groupid[index];
     const topBorder = "❛ ━━━━━･ ❪☯❫ ･━━━━━ ❜";
 
