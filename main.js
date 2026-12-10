@@ -106,6 +106,29 @@ async function handleMessage(api, event) {
     if (!body || String(senderID) === String(botID)) return;
 
     // ═══════════════════════════════════════════════
+    // 📊 نظام تتبع نشاط الأعضاء (لأمر الأصنام)
+    // ═══════════════════════════════════════════════
+    if (!global.activityData) {
+        global.activityPath = path.join(__dirname, 'Heba_DB', 'activity.json');
+        try { global.activityData = JSON.parse(fs.readFileSync(global.activityPath, 'utf8')); } catch (e) { global.activityData = {}; }
+        
+        if (!global.activityTimer) {
+            global.activityTimer = setInterval(() => {
+                try {
+                    fs.ensureDirSync(path.join(__dirname, 'Heba_DB'));
+                    fs.writeFileSync(global.activityPath, JSON.stringify(global.activityData));
+                } catch (e) {}
+            }, 5 * 60 * 1000); // حفظ كل 5 دقائق
+        }
+    }
+
+    if (body && senderID !== botID) {
+        if (!global.activityData[threadID]) global.activityData[threadID] = {};
+        global.activityData[threadID][senderID] = Date.now();
+    }
+    // ═══════════════════════════════════════════════
+
+    // ═══════════════════════════════════════════════
     // 🚫 فلتر الحظر (Banned Users)
     // ═══════════════════════════════════════════════
     try {
