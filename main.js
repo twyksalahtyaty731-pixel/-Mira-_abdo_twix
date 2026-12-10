@@ -1,5 +1,5 @@
 /**
- * ◈ ───『 المشغّل الرئيسي لبوت كيرا 』─── ◈
+ * ◈ ───『 المشغّل الرئيسي لبوت ميرا 』─── ◈
  */
 const fs = require('fs-extra');
 const path = require('path');
@@ -112,28 +112,24 @@ async function handleMessage(api, event) {
         const banPath = path.join(__dirname, 'Heba_DB', 'banned_users.json');
         if (fs.existsSync(banPath)) {
             const bannedData = JSON.parse(fs.readFileSync(banPath, 'utf8'));
-            // إذا كان المستخدم محظوراً وليس المطور -> تجاهل صامت
             if (bannedData[String(senderID)] && !cfg.isAdmin(String(senderID))) {
                 return; 
             }
         }
-    } catch (e) { /* تجاهل إذا لم يكن الملف موجوداً أو به خطأ */ }
-    // ═══════════════════════════════════════════════
+    } catch (e) { /* تجاهل */ }
 
     // ═══════════════════════════════════════════════
-    // 🔒 فلتر التقييد: إذا كانت المجموعة مقيدة، يتجاهل البوت الجميع ما عدا المطور
+    // 🔒 فلتر التقييد (Restricted Mode)
     // ═══════════════════════════════════════════════
     try {
         const restrictPath = path.join(__dirname, 'Heba_DB', 'restricted_mode.json');
         if (fs.existsSync(restrictPath)) {
             const restrictedData = JSON.parse(fs.readFileSync(restrictPath, 'utf8'));
-            // إذا كانت المجموعة مقيدة، والشخص ليس المطور -> تجاهل صامت
             if (restrictedData[String(threadID)] && !cfg.isAdmin(String(senderID))) {
                 return; 
             }
         }
-    } catch (e) { /* تجاهل إذا لم يكن الملف موجوداً أو به خطأ */ }
-    // ═══════════════════════════════════════════════
+    } catch (e) { /* تجاهل */ }
 
     if (global.processedMessages.has(messageID)) return;
     global.processedMessages.add(messageID);
@@ -205,12 +201,15 @@ async function handleMessage(api, event) {
     }
 }
 
+// ═══════════════════════════════════════════════
+// 🛡️ دالة اختيار مكتبة FCA (nexus-fca هي الأساسية)
+// ═══════════════════════════════════════════════
 function findFCA() {
     const candidates = [
         process.env.FCA_MODULE, 
         config.FCA_MODULE, 
-        '@dongdev/fca-unofficial',
-        'nexus-fca', 
+        'nexus-fca',                 // 👈 مكتبة الحماية (أصبحت الأولى)
+        '@dongdev/fca-unofficial',   // 👈 المكتبة القديمة (احتياطية)
         'fca-unofficial', 
         'ws3-fca'
     ].filter(Boolean);
@@ -220,7 +219,7 @@ function findFCA() {
             const lib = require(name);
             let version = '?';
             try { version = require(name + '/package.json').version; } catch (e) { }
-            log.loader(`مكتبة الدخول: ${name}@${version}`);
+            log.loader(`مكتبة الدخول الأساسية: ${name}@${version}`);
             return lib;
         } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
     }
@@ -286,7 +285,8 @@ function loginOnce(login, appState) {
             randomUserAgent: false,   
             userAgent: FB_UA,
             forceLogin: true,         
-            online: false             
+            online: false,
+            sessionFingerprint: true // 👈 خيار حماية البصمة (خاص بـ nexus-fca)
         };
 
         try {
