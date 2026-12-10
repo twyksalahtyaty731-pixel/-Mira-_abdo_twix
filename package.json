@@ -5,15 +5,14 @@
   "main": "main.js",
   "private": true,
   "scripts": {
-    "start": "node start.js",
-    "start:direct": "node main.js",
-    "check": "node --check main.js && echo OK",
-    "update-fca": "npm install @dongdev/fca-unofficial@latest"
+    "start": "node main.js",
+    "update-fca": "npm install nexus-fca@latest"
   },
   "engines": {
     "node": ">=22.12"
   },
   "dependencies": {
+    "nexus-fca": "latest",
     "@dongdev/fca-unofficial": "latest",
     "@miraipr0ject/assets": "latest",
     "@napi-rs/canvas": "^0.1.56",
@@ -30,7 +29,6 @@
     "youtube-search-api": "latest"
   },
   "optionalDependencies": {
-    "nexus-fca": "latest",
     "ytdl-core": "latest",
     "ws3-fca": "latest"
   }
