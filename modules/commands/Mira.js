@@ -146,13 +146,14 @@ async function askAI(question, ctx) {
     const extra = [`الوقت الآن: ${timeNote()}`];
     if (ctx.name) extra.push(`اسم المتحدث: ${ctx.name}`);
     if (ctx.repliedTo) extra.push(`هو يرد على رسالة تقول: «${String(ctx.repliedTo).slice(0, 300)}»`);
+    if (ctx.voice) extra.push('رسالته وصلتك كتسجيل صوتي وردك سيُنطق بصوتك. اجعل الرد جملة أو جملتين قصيرتين كلام عفوي، بدون إيموجي أو رموز أو قوائم أو روابط.');
     lines.push('[معلومات اللحظة]\n' + extra.join('\n'));
 
     const history = (memory.get(ctx.memKey) || { msgs: [] }).msgs;
     const messages = [{ role: 'system', content: lines.join('\n\n') }, ...history, { role: 'user', content: question }];
 
     for (const model of MODELS) {
-        const body = { model, messages, temperature: 0.8, max_tokens: 700, presence_penalty: 0.5, frequency_penalty: 0.3 };
+        const body = { model, messages, temperature: 0.8, max_tokens: ctx.voice ? 200 : 700, presence_penalty: 0.5, frequency_penalty: 0.3 };
         if (/gpt-oss/i.test(model)) body.reasoning_effort = 'low';
         for (let attempt = 0; attempt < 2; attempt++) {
             try {
