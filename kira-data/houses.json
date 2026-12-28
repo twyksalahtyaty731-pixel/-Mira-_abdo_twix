@@ -1,1 +1,47 @@
-{"users":{"61595122150787":{"points":0,"color":"اخضر","flag":"احمر"},"61579927961540":{"points":5,"color":"بني","flag":"احمر"},"61578222098921":{"points":3,"color":"بني","flag":"احمر"},"61563165211817":{"points":2,"color":"بني","flag":"احمر"}}}
+{
+  "users": {
+    "61595122150787": {
+      "points": 0,
+      "color": "اخضر",
+      "flag": "احمر"
+    },
+    "61579927961540": {
+      "points": 5,
+      "color": "بني",
+      "flag": "احمر"
+    },
+    "61578222098921": {
+      "points": 3,
+      "color": "بني",
+      "flag": "احمر"
+    },
+    "61563165211817": {
+      "points": 2,
+      "color": "بني",
+      "flag": "احمر"
+    }
+  },
+  "61595122150787": {
+    "level": 7,
+    "decorations": [
+      "garden",
+      "pool",
+      "fountain",
+      "wall",
+      "waterfall",
+      "towers",
+      "lights",
+      "flags",
+      "statues",
+      "stables",
+      "bridge",
+      "dock"
+    ],
+    "style": "fantasy",
+    "wallType": "marble",
+    "wallColor": "white",
+    "roofColor": "green",
+    "createdAt": 1798418473920,
+    "isDev": true
+  }
+}
