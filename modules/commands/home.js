@@ -13,16 +13,28 @@ const CACHE_DIR = path.join(DB_DIR, 'houses_cache');
 fs.mkdirSync(CACHE_DIR, { recursive: true });
 
 // ═══════════════════════════════════════════════
+// 🎨 Negative Prompt (يُستخدم مع كل صورة)
+// ═══════════════════════════════════════════════
+const NEGATIVE_PROMPT = "cartoon illustration, flat lighting, low resolution, blurry textures, oversaturated colors, unrealistic proportions, messy architecture, distorted blocks, duplicated structures, excessive decorations, text, watermark, logo, UI, anime, plastic textures, unrealistic colors";
+
+// ═══════════════════════════════════════════════
 // 📊 المستويات (7 مستويات)
 // ═══════════════════════════════════════════════
 const LEVELS = {
-    1: { name: "كوخ خشبي صغير", englishName: "tiny wooden hut", size: "tiny", price: 0, value: 0, prompt: "a very small simple wooden hut with one door and one small window, minimal and basic" },
-    2: { name: "منزل خشبي مع نوافذ", englishName: "wooden house with windows", size: "small", price: 500, value: 500, prompt: "a small cozy wooden cabin with a pitched roof, several windows with shutters, a wooden door, small porch" },
-    3: { name: "منزل حجري مع حديقة", englishName: "stone house with garden", size: "medium", price: 1500, value: 2000, prompt: "a medium stone house built from cobblestone and wooden beams, a small garden of flowers, wooden fence, a stone path leading to the wooden door, a small chimney with smoke" },
-    4: { name: "فيلا من طابقين", englishName: "two-story villa", size: "large", price: 3000, value: 5000, prompt: "a large two-story villa with balanced architecture, multiple windows on both floors, a balcony, a tiled roof, front yard with paved path and bushes" },
-    5: { name: "قصر صغير مع سور", englishName: "small palace with wall", size: "very large", price: 6000, value: 11000, prompt: "a small elegant palace with decorative stone walls and a perimeter wall surrounding it, a grand wooden gate entrance, small decorative towers on corners, a spacious courtyard with lanterns and a small fountain" },
-    6: { name: "قصر ملكي مع أبراج وحدائق", englishName: "royal palace with towers and gardens", size: "huge", price: 12000, value: 23000, prompt: "a majestic royal palace with multiple tall towers topped with roofs, grand staircases, large ornate windows, a lush garden with flowers and decorative trees, a stone wall enclosure with a magnificent gate, royal banners on the walls" },
-    7: { name: "قصر أسطوري ضخم", englishName: "mythical grand palace", size: "massive", price: 25000, value: 48000, prompt: "a monumental mythical grand palace with many towers of different heights, intricate stone and marble architecture, golden and emerald decorative details, vast surrounding gardens with rare trees and flowers, a large stone bridge leading to the entrance, glowing lanterns, a small lake with reflections, magical fantasy vibe" }
+    1: { name: "كوخ خشبي صغير", englishName: "tiny wooden hut", size: "tiny", price: 0, value: 0,
+         prompt: "a very small simple wooden hut with one door and one small window, humble and basic, minimal architecture" },
+    2: { name: "منزل خشبي مع نوافذ", englishName: "wooden house with windows", size: "small", price: 500, value: 500,
+         prompt: "a small cozy wooden cabin with a pitched roof, several windows with wooden shutters, a wooden door, a small front porch" },
+    3: { name: "منزل حجري مع حديقة", englishName: "stone house with garden", size: "medium", price: 1500, value: 2000,
+         prompt: "a medium stone house built from cobblestone and wooden beams, a small flower garden in front, wooden fence, a stone path leading to a wooden door, a chimney with gentle smoke" },
+    4: { name: "فيلا من طابقين", englishName: "two-story villa", size: "large", price: 3000, value: 5000,
+         prompt: "a large two-story villa with balanced architecture, multiple windows on both floors, a front balcony, tiled roof, front yard with paved path and decorative bushes" },
+    5: { name: "قصر صغير مع سور", englishName: "small palace with perimeter wall", size: "very large", price: 6000, value: 11000,
+         prompt: "a small elegant palace with decorative stone walls, a surrounding perimeter wall, a grand wooden gate entrance, small decorative towers at the corners, a spacious courtyard with lanterns and a small stone fountain" },
+    6: { name: "قصر ملكي مع أبراج وحدائق", englishName: "royal palace with towers and gardens", size: "huge", price: 12000, value: 23000,
+         prompt: "a majestic royal palace with multiple tall towers topped with roofs, grand staircases, large ornate windows, a lush garden with flowers and decorative trees, a stone wall enclosure with a magnificent gate, royal banners hanging on the walls" },
+    7: { name: "قصر أسطوري ضخم", englishName: "mythical grand palace", size: "massive", price: 25000, value: 48000,
+         prompt: "a monumental mythical grand palace with many towers of different heights, intricate stone and marble architecture, golden and emerald decorative details, vast surrounding gardens with rare trees and flowers, a large stone bridge leading to the entrance, glowing lanterns, a small lake with reflections, magical fantasy atmosphere" }
 };
 
 const STYLES = {
@@ -33,38 +45,38 @@ const STYLES = {
 };
 
 const WALL_TYPES = {
-    wood:   { name: "خشب", prompt: "wooden plank walls", price: 0 },
-    stone:  { name: "حجر", prompt: "cobblestone walls", price: 300 },
-    brick:  { name: "طوب", prompt: "red brick walls", price: 400 },
-    marble: { name: "رخام", prompt: "polished marble walls", price: 1000 }
+    wood:   { name: "خشب", prompt: "weathered wooden plank walls", price: 0 },
+    stone:  { name: "حجر", prompt: "rough cobblestone walls", price: 300 },
+    brick:  { name: "طوب", prompt: "aged red brick walls", price: 400 },
+    marble: { name: "رخام", prompt: "polished white marble walls with golden veins", price: 1000 }
 };
 
 const COLORS = {
     brown:      { name: "بني", prompt: "warm brown", price: 0 },
-    dark_brown: { name: "بني داكن", prompt: "dark brown", price: 100 },
-    red:        { name: "أحمر", prompt: "deep red", price: 200 },
-    blue:       { name: "أزرق", prompt: "royal blue", price: 200 },
-    green:      { name: "أخضر", prompt: "emerald green", price: 200 },
+    dark_brown: { name: "بني داكن", prompt: "dark walnut brown", price: 100 },
+    red:        { name: "أحمر", prompt: "deep crimson red", price: 200 },
+    blue:       { name: "أزرق", prompt: "royal sapphire blue", price: 200 },
+    green:      { name: "أخضر", prompt: "emerald forest green", price: 200 },
     yellow:     { name: "أصفر ذهبي", prompt: "golden yellow", price: 250 },
-    white:      { name: "أبيض", prompt: "pure white", price: 150 },
+    white:      { name: "أبيض", prompt: "pure ivory white", price: 150 },
     black:      { name: "أسود", prompt: "obsidian black", price: 300 },
-    purple:     { name: "بنفسجي", prompt: "royal purple", price: 350 },
-    orange:     { name: "برتقالي", prompt: "bright orange", price: 200 }
+    purple:     { name: "بنفسجي", prompt: "royal amethyst purple", price: 350 },
+    orange:     { name: "برتقالي", prompt: "warm amber orange", price: 200 }
 };
 
 const DECORATIONS = {
-    garden:    { name: "حديقة وأشجار", prompt: "lush green garden with trees and colorful flowers", price: 300 },
-    pool:      { name: "مسبح", prompt: "a crystal clear swimming pool with stone border", price: 500 },
-    fountain:  { name: "نافورة", prompt: "an ornate stone water fountain", price: 400 },
-    wall:      { name: "سور وبوابة ملكية", prompt: "a stone perimeter wall with a royal gate", price: 700 },
-    waterfall: { name: "شلالات", prompt: "beautiful waterfalls cascading down rocks", price: 1000 },
-    towers:    { name: "أبراج إضافية", prompt: "tall additional defensive towers", price: 800 },
-    lights:    { name: "إضاءة وفوانيس", prompt: "warm glowing lanterns and string lights around the property", price: 250 },
-    flags:     { name: "أعلام وزينة", prompt: "royal flags and decorative banners hanging on the walls", price: 200 },
-    statues:   { name: "تماثيل", prompt: "elegant stone statues flanking the entrance", price: 600 },
-    stables:   { name: "إسطبل خيول", prompt: "a medieval stable with horses outside the house", price: 550 },
-    bridge:    { name: "جسر حجري", prompt: "a stone arch bridge leading to the house", price: 450 },
-    dock:      { name: "رصيف مائي", prompt: "a wooden dock beside a small lake with a boat", price: 350 }
+    garden:    { name: "حديقة وأشجار", prompt: "lush green garden with tall trees and colorful flowers", price: 300 },
+    pool:      { name: "مسبح", prompt: "a crystal-clear swimming pool with a stone border and shimmering water reflections", price: 500 },
+    fountain:  { name: "نافورة", prompt: "an ornate stone water fountain with flowing water and mist", price: 400 },
+    wall:      { name: "سور وبوابة ملكية", prompt: "a grand stone perimeter wall with a royal iron gate", price: 700 },
+    waterfall: { name: "شلالات", prompt: "beautiful cascading waterfalls flowing down natural rock formations into a small pond", price: 1000 },
+    towers:    { name: "أبراج إضافية", prompt: "tall additional defensive towers with battlements and flags", price: 800 },
+    lights:    { name: "إضاءة وفوانيس", prompt: "warm glowing lanterns and string lights illuminating the pathways", price: 250 },
+    flags:     { name: "أعلام وزينة", prompt: "royal flags and decorative banners hanging proudly on the walls", price: 200 },
+    statues:   { name: "تماثيل", prompt: "elegant carved stone statues flanking the entrance", price: 600 },
+    stables:   { name: "إسطبل خيول", prompt: "a medieval stable with fine horses outside the house", price: 550 },
+    bridge:    { name: "جسر حجري", prompt: "a stone arch bridge with realistic masonry leading to the house", price: 450 },
+    dock:      { name: "رصيف مائي", prompt: "a wooden dock beside a reflective lake with a small boat", price: 350 }
 };
 
 // ═══════════════════════════════════════════════
@@ -105,7 +117,7 @@ function getUserHouse(db, uid, isDev = false) {
 }
 
 // ═══════════════════════════════════════════════
-// 🎨 بناء البرومبت
+// 🎨 بناء البرومبت الاحترافي
 // ═══════════════════════════════════════════════
 function buildPrompt(house) {
     const level = LEVELS[house.level] || LEVELS[1];
@@ -113,27 +125,53 @@ function buildPrompt(house) {
     const wallType = WALL_TYPES[house.wallType] || WALL_TYPES.wood;
     const wallColor = COLORS[house.wallColor] || COLORS.brown;
     const roofColor = COLORS[house.roofColor] || COLORS.dark_brown;
-    const decorations = (house.decorations || []).map(d => DECORATIONS[d]?.prompt).filter(Boolean).join(", ");
 
-    return `Create a highly detailed Minecraft cinematic architectural render of a player-owned house. The current house level is ${house.level} (${level.englishName}). House size: ${level.size}. Architectural style: ${style.prompt}. Wall material: ${wallType.prompt}. Wall color: ${wallColor.prompt}. Roof color: ${roofColor.prompt}. Purchased outdoor decorations: ${decorations || "none"}. ${level.prompt}. The building must accurately represent the player's current level and purchased upgrades. Low-level houses must remain small and simple, while high-level houses can become luxurious castles and royal estates. Show the entire building from an elevated three-quarter perspective, with realistic Minecraft block textures, beautiful landscaping, cinematic lighting, volumetric sunlight, realistic shadows, detailed architecture, and a high-quality 16:9 composition. No text, no watermark, no interface elements.`;
+    const decorations = (house.decorations || [])
+        .map(d => DECORATIONS[d]?.prompt)
+        .filter(Boolean)
+        .join(", ");
+
+    // قالب احترافي واقعي بمواصفات AAA
+    return `Ultra-realistic Minecraft architectural visualization, professional AAA video game graphics, cinematic 4K render, photorealistic PBR materials, incredibly detailed realistic block textures, natural weathering, realistic stone, wood and brick surfaces, ray-traced global illumination, physically accurate lighting, realistic ambient occlusion, soft natural shadows, volumetric sunlight, atmospheric depth, realistic water reflections, detailed vegetation, lush gardens, realistic waterfalls, cinematic golden hour lighting, subtle bloom, natural color grading, professional architectural photography, breathtaking environmental detail, Unreal Engine 5 quality, high-end Minecraft RTX shaders.
+
+A player-owned Minecraft house at level ${house.level}, house size ${level.size}, architectural style ${style.prompt}, wall materials ${wallType.prompt}, roof color ${roofColor.prompt}, main colors ${wallColor.prompt}, outdoor decorations ${decorations || "none"}.
+
+${level.prompt}.
+
+The architecture must strictly match the player's current level and purchased additions. Preserve the identity and structural design of the house across upgrades. Early levels must remain small, simple and realistic, while advanced levels gradually become magnificent royal castles.
+
+Show the entire exterior of the building from an elevated three-quarter cinematic camera angle, surrounded by a beautiful natural landscape, realistic mountains, trees, grass, clouds and sunlight. Extremely sharp architectural details, balanced composition, premium professional rendering, masterpiece quality, 16:9 widescreen.`;
 }
 
 function buildDevPrompt() {
-    return `Create an ultra-detailed cinematic Minecraft render of a massive royal kingdom. At the center: a colossal multi-story royal palace with tall towers topped with emerald green domes. Huge cascading waterfalls flow down rocky cliffs into an internal lake that reflects the palace. Ornate stone bridges connect different sections. The entire kingdom is surrounded by a vast garden full of rare trees and colorful flowers. A magical fantasy airship floats in the sky above. Golden sunset lighting with warm tones. Extremely luxurious architectural details: golden ornaments, polished marble and carved stone, royal banners, lanterns. Beautiful composition from an elevated three-quarter perspective. 16:9, no text, no watermark, no interface.`;
+    // مملكة المطور بجودة استثنائية
+    return `Ultra-realistic Minecraft architectural visualization, professional AAA video game graphics, cinematic 4K render, photorealistic PBR materials, ray-traced global illumination, physically accurate lighting, Unreal Engine 5 quality, high-end Minecraft RTX shaders, incredible environmental detail, masterpiece quality.
+
+A colossal legendary royal kingdom - the developer's exceptional estate, far greater than any other house in the world. At the center stands a monumental multi-story royal palace with tall gothic towers crowned with emerald green domes and golden spires. Massive cascading waterfalls flow down rocky cliffs into a crystal-clear internal lake that reflects the entire palace like a mirror. Ornate stone arch bridges with detailed masonry connect the palace's different sections. A vast surrounding garden filled with rare trees, colorful flowers, manicured hedges, decorative statues, and glowing lanterns. A magnificent fantasy airship with golden sails floats majestically in the sky above the kingdom. A grand stone stairway leads to the main entrance, flanked by royal guards and jewel-encrusted columns.
+
+Dramatic golden sunset lighting casting warm amber tones over the entire landscape. Volumetric light rays pierce through the golden clouds. Royal blue and gold banners flutter in the wind. Intricate stained glass windows glow with magical light. Polished white marble walls with gold veining. Emerald accents on every spire. The sky is a breathtaking blend of warm oranges, pinks and purples, with distant mountains visible on the horizon.
+
+Show the entire kingdom from an elevated cinematic three-quarter camera angle with the palace dominating the frame. Extremely sharp architectural details, balanced composition, premium professional rendering, 16:9 widescreen masterpiece. This is unmistakably the most magnificent estate in the entire Minecraft world - the developer's legendary kingdom.`;
 }
 
 // ═══════════════════════════════════════════════
 // 🖼️ توليد الصورة
 // ═══════════════════════════════════════════════
-async function generatePollinations(prompt, seed) {
+async function generatePollinations(prompt, seed, isDev = false) {
     const width = parseInt(process.env.HOUSE_IMAGE_WIDTH) || 1280;
     const height = parseInt(process.env.HOUSE_IMAGE_HEIGHT) || 720;
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&model=flux&nologo=true&enhance=true&seed=${seed}&private=true`;
+    const model = process.env.HOUSE_MODEL || 'flux';
 
+    // Pollinations لا يدعم negative_prompt منفصلاً - نضيفه بنهاية البرومبت
+    const fullPrompt = `${prompt}\n\nAvoid: ${NEGATIVE_PROMPT}`;
+
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=${width}&height=${height}&model=${model}&nologo=true&enhance=true&seed=${seed}&private=true`;
+
+    console.log(`[منزل] توليد بـ Pollinations (model: ${model}, ${width}x${height})...`);
     const res = await axios.get(url, {
         responseType: 'arraybuffer',
-        timeout: 120000,
-        maxContentLength: 15 * 1024 * 1024,
+        timeout: 150000,
+        maxContentLength: 20 * 1024 * 1024,
         headers: { 'User-Agent': 'Mozilla/5.0' }
     });
     return Buffer.from(res.data);
@@ -141,29 +179,41 @@ async function generatePollinations(prompt, seed) {
 
 async function generateTogether(prompt, seed) {
     if (!process.env.HOUSE_API_KEY) throw new Error('HOUSE_API_KEY مفقود');
+
     const res = await axios.post('https://api.together.xyz/v1/images/generations', {
         model: "black-forest-labs/FLUX.1-schnell-Free",
         prompt: prompt,
+        negative_prompt: NEGATIVE_PROMPT, // Together يدعم negative prompt منفصلاً
         width: parseInt(process.env.HOUSE_IMAGE_WIDTH) || 1280,
         height: parseInt(process.env.HOUSE_IMAGE_HEIGHT) || 720,
-        steps: 4, n: 1, seed: seed
+        steps: 4,
+        n: 1,
+        seed: seed
     }, {
-        headers: { 'Authorization': `Bearer ${process.env.HOUSE_API_KEY}`, 'Content-Type': 'application/json' },
-        timeout: 60000
+        headers: {
+            'Authorization': `Bearer ${process.env.HOUSE_API_KEY}`,
+            'Content-Type': 'application/json'
+        },
+        timeout: 90000
     });
+
     const imageUrl = res.data?.data?.[0]?.url;
     if (!imageUrl) throw new Error('Together لم يُرجع رابط صورة');
+
     const imgRes = await axios.get(imageUrl, { responseType: 'arraybuffer', timeout: 30000 });
     return Buffer.from(imgRes.data);
 }
 
-async function generateImage(prompt, seed) {
+async function generateImage(prompt, seed, isDev = false) {
     const provider = (process.env.HOUSE_API_PROVIDER || 'pollinations').toLowerCase();
+
     if (provider === 'together' && process.env.HOUSE_API_KEY) {
         try { return await generateTogether(prompt, seed); }
-        catch (e) { console.log('[منزل] Together فشل، تحويل لـ Pollinations:', e.message); }
+        catch (e) {
+            console.log('[منزل] Together فشل، تحويل لـ Pollinations:', e.message);
+        }
     }
-    return await generatePollinations(prompt, seed);
+    return await generatePollinations(prompt, seed, isDev);
 }
 
 // ═══════════════════════════════════════════════
@@ -194,20 +244,26 @@ function saveCached(uid, hash, buffer) {
 // 🏠 توليد/جلب صورة المنزل
 // ═══════════════════════════════════════════════
 async function getHouseImage(uid, house, isDev = false) {
-    // 1) منزل المطور: صورة مرجعية إن وُجدت
+    // 1) منزل المطور: صورة مرجعية إن وُجدت (أسرع وأجمل)
     if (isDev && process.env.DEV_HOUSE_IMAGE_URL) {
         try {
-            const hash = hashOf('DEV');
+            const hash = hashOf('DEV_REFERENCE_V2');
             const cached = getCached('DEV', hash);
             if (cached) return { buffer: cached, cached: true };
 
-            const res = await axios.get(process.env.DEV_HOUSE_IMAGE_URL, { responseType: 'arraybuffer', timeout: 30000 });
+            console.log('[منزل] تحميل صورة المطور المرجعية...');
+            const res = await axios.get(process.env.DEV_HOUSE_IMAGE_URL, {
+                responseType: 'arraybuffer',
+                timeout: 30000
+            });
             const buffer = Buffer.from(res.data);
             if (buffer.length > 1000) {
                 saveCached('DEV', hash, buffer);
                 return { buffer, cached: false };
             }
-        } catch (e) { console.log('[منزل] فشل صورة المطور:', e.message); }
+        } catch (e) {
+            console.log('[منزل] فشل صورة المطور، سيولّد:', e.message);
+        }
     }
 
     // 2) برومبت + كاش
@@ -218,8 +274,8 @@ async function getHouseImage(uid, house, isDev = false) {
     const cached = getCached(isDev ? 'DEV' : uid, hash);
     if (cached) return { buffer: cached, cached: true };
 
-    console.log(`[منزل] توليد صورة لـ ${uid} (level ${house.level})...`);
-    const buffer = await generateImage(prompt, seed);
+    console.log(`[منزل] توليد صورة ${isDev ? 'للمطور' : `لـ ${uid} (level ${house.level})`}...`);
+    const buffer = await generateImage(prompt, seed, isDev);
     if (!buffer || buffer.length < 1000) throw new Error('الصورة فارغة');
     saveCached(isDev ? 'DEV' : uid, hash, buffer);
     return { buffer, cached: false };
@@ -485,7 +541,7 @@ async function showHouse(ctx, targetUid) {
     if (isDev) saveDB(db);
 
     const name = await getName(api, helpers, uid);
-    const waitId = await sendWait(api, event, `🏰 جاري توليد صورة منزل ${name}...`);
+    const waitId = await sendWait(api, event, `🏰 جاري توليد صورة منزل ${name} بجودة عالية...`);
 
     try {
         const { buffer } = await getHouseImage(uid, house, isDev);
@@ -654,11 +710,6 @@ module.exports.run = async (ctx) => {
         }
 
         // ─── منزلي ───
-        if (cmdName === 'منزلي' || cmdName === 'myhouse' || sub === 'لي' || !sub) {
-            return showHouse(ctx, event.senderID);
-        }
-
-        // fallback
         return showHouse(ctx, event.senderID);
 
     } catch (e) {
