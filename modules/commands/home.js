@@ -13,9 +13,9 @@ const CACHE_DIR = path.join(DB_DIR, 'houses_cache');
 fs.mkdirSync(CACHE_DIR, { recursive: true });
 
 // ═══════════════════════════════════════════════
-// 🎨 Negative Prompt (يُستخدم مع كل صورة)
+// 🎨 Negative Prompt (محصّن ضد النصوص والداخلية)
 // ═══════════════════════════════════════════════
-const NEGATIVE_PROMPT = "cartoon illustration, flat lighting, low resolution, blurry textures, oversaturated colors, unrealistic proportions, messy architecture, distorted blocks, duplicated structures, excessive decorations, text, watermark, logo, UI, anime, plastic textures, unrealistic colors";
+const NEGATIVE_PROMPT = "interior view, indoor scene, inside the house, rooms, furniture, walls with text, carved name, engraved name, signature, letters, words, numbers, logo, watermark, signage, billboard, banner with text, alphabet, arabic text, english text, handwriting, graffiti, wall writing, door name plate, username, player name, developer name, bot name, cartoon illustration, flat lighting, low resolution, blurry textures, oversaturated colors, unrealistic proportions, messy architecture, distorted blocks, duplicated structures, excessive decorations, UI, anime, plastic textures, unrealistic colors, split screen, collage, multiple views";
 
 // ═══════════════════════════════════════════════
 // 📊 المستويات (7 مستويات)
@@ -32,7 +32,7 @@ const LEVELS = {
     5: { name: "قصر صغير مع سور", englishName: "small palace with perimeter wall", size: "very large", price: 6000, value: 11000,
          prompt: "a small elegant palace with decorative stone walls, a surrounding perimeter wall, a grand wooden gate entrance, small decorative towers at the corners, a spacious courtyard with lanterns and a small stone fountain" },
     6: { name: "قصر ملكي مع أبراج وحدائق", englishName: "royal palace with towers and gardens", size: "huge", price: 12000, value: 23000,
-         prompt: "a majestic royal palace with multiple tall towers topped with roofs, grand staircases, large ornate windows, a lush garden with flowers and decorative trees, a stone wall enclosure with a magnificent gate, royal banners hanging on the walls" },
+         prompt: "a majestic royal palace with multiple tall towers topped with roofs, grand staircases, large ornate windows, a lush garden with flowers and decorative trees, a stone wall enclosure with a magnificent gate, royal banners WITHOUT TEXT hanging on the walls" },
     7: { name: "قصر أسطوري ضخم", englishName: "mythical grand palace", size: "massive", price: 25000, value: 48000,
          prompt: "a monumental mythical grand palace with many towers of different heights, intricate stone and marble architecture, golden and emerald decorative details, vast surrounding gardens with rare trees and flowers, a large stone bridge leading to the entrance, glowing lanterns, a small lake with reflections, magical fantasy atmosphere" }
 };
@@ -70,9 +70,9 @@ const DECORATIONS = {
     fountain:  { name: "نافورة", prompt: "an ornate stone water fountain with flowing water and mist", price: 400 },
     wall:      { name: "سور وبوابة ملكية", prompt: "a grand stone perimeter wall with a royal iron gate", price: 700 },
     waterfall: { name: "شلالات", prompt: "beautiful cascading waterfalls flowing down natural rock formations into a small pond", price: 1000 },
-    towers:    { name: "أبراج إضافية", prompt: "tall additional defensive towers with battlements and flags", price: 800 },
+    towers:    { name: "أبراج إضافية", prompt: "tall additional defensive towers with battlements and flags without text", price: 800 },
     lights:    { name: "إضاءة وفوانيس", prompt: "warm glowing lanterns and string lights illuminating the pathways", price: 250 },
-    flags:     { name: "أعلام وزينة", prompt: "royal flags and decorative banners hanging proudly on the walls", price: 200 },
+    flags:     { name: "أعلام وزينة", prompt: "royal decorative flags and banners WITHOUT any text, purely ornamental patterns", price: 200 },
     statues:   { name: "تماثيل", prompt: "elegant carved stone statues flanking the entrance", price: 600 },
     stables:   { name: "إسطبل خيول", prompt: "a medieval stable with fine horses outside the house", price: 550 },
     bridge:    { name: "جسر حجري", prompt: "a stone arch bridge with realistic masonry leading to the house", price: 450 },
@@ -117,7 +117,7 @@ function getUserHouse(db, uid, isDev = false) {
 }
 
 // ═══════════════════════════════════════════════
-// 🎨 بناء البرومبت الاحترافي
+// 🎨 بناء البرومبت — منزل عادي
 // ═══════════════════════════════════════════════
 function buildPrompt(house) {
     const level = LEVELS[house.level] || LEVELS[1];
@@ -131,39 +131,68 @@ function buildPrompt(house) {
         .filter(Boolean)
         .join(", ");
 
-    // قالب احترافي واقعي بمواصفات AAA
-    return `Ultra-realistic Minecraft architectural visualization, professional AAA video game graphics, cinematic 4K render, photorealistic PBR materials, incredibly detailed realistic block textures, natural weathering, realistic stone, wood and brick surfaces, ray-traced global illumination, physically accurate lighting, realistic ambient occlusion, soft natural shadows, volumetric sunlight, atmospheric depth, realistic water reflections, detailed vegetation, lush gardens, realistic waterfalls, cinematic golden hour lighting, subtle bloom, natural color grading, professional architectural photography, breathtaking environmental detail, Unreal Engine 5 quality, high-end Minecraft RTX shaders.
+    return `Ultra-realistic Minecraft architectural visualization, professional AAA video game graphics, cinematic 4K exterior render, photorealistic PBR materials, incredibly detailed realistic block textures, natural weathering, realistic stone, wood and brick surfaces, ray-traced global illumination, physically accurate lighting, realistic ambient occlusion, soft natural shadows, volumetric sunlight, atmospheric depth, realistic water reflections, detailed vegetation, lush gardens, realistic waterfalls, cinematic golden hour lighting, subtle bloom, natural color grading, professional architectural photography, breathtaking environmental detail, Unreal Engine 5 quality, high-end Minecraft RTX shaders.
+
+STRICT VIEW REQUIREMENTS:
+- COMPLETE EXTERIOR VIEW ONLY of the entire house.
+- Photographed from an elevated three-quarter outdoor perspective (slightly high angle) showing: the full front facade, the entrance, the roof, the garden, and the surrounding exterior landscape.
+- DO NOT show any interior rooms, indoor perspectives, or inside views. The camera is strictly OUTSIDE.
+- Show the entire building from ground to rooftop, fully visible within the frame.
 
 A player-owned Minecraft house at level ${house.level}, house size ${level.size}, architectural style ${style.prompt}, wall materials ${wallType.prompt}, roof color ${roofColor.prompt}, main colors ${wallColor.prompt}, outdoor decorations ${decorations || "none"}.
 
 ${level.prompt}.
 
-The architecture must strictly match the player's current level and purchased additions. Preserve the identity and structural design of the house across upgrades. Early levels must remain small, simple and realistic, while advanced levels gradually become magnificent royal castles.
+IDENTITY PRESERVATION RULES:
+- The architecture must strictly match the player's current level and purchased additions.
+- PRESERVE the original color palette, wall materials, roof color, and structural design across all upgrades.
+- Do NOT change colors, materials, or architectural identity unless explicitly requested in the data above.
+- Early levels must remain small, simple and realistic, while advanced levels gradually become magnificent royal castles.
+
+NO TEXT RULES:
+- ABSOLUTELY NO text, letters, numbers, names, usernames, developer names, bot names, logos, symbols, signs, banners with writing, or inscriptions of ANY kind on the walls, doors, roof, ground, garden, or anywhere in the scene.
+- The image must be completely clean of any writing or signage.
 
 Show the entire exterior of the building from an elevated three-quarter cinematic camera angle, surrounded by a beautiful natural landscape, realistic mountains, trees, grass, clouds and sunlight. Extremely sharp architectural details, balanced composition, premium professional rendering, masterpiece quality, 16:9 widescreen.`;
 }
 
+// ═══════════════════════════════════════════════
+// 🎨 بناء البرومبت — منزل المطور (مملكة)
+// ═══════════════════════════════════════════════
 function buildDevPrompt() {
-    // مملكة المطور بجودة استثنائية
-    return `Ultra-realistic Minecraft architectural visualization, professional AAA video game graphics, cinematic 4K render, photorealistic PBR materials, ray-traced global illumination, physically accurate lighting, Unreal Engine 5 quality, high-end Minecraft RTX shaders, incredible environmental detail, masterpiece quality.
+    return `Ultra-realistic Minecraft architectural visualization, professional AAA video game graphics, cinematic 4K exterior render, photorealistic PBR materials, ray-traced global illumination, physically accurate lighting, Unreal Engine 5 quality, high-end Minecraft RTX shaders, incredible environmental detail, masterpiece quality.
+
+STRICT VIEW REQUIREMENTS:
+- COMPLETE EXTERIOR VIEW ONLY of the entire kingdom and palace.
+- Photographed from an elevated three-quarter outdoor perspective (high cinematic angle) showing: the full palace facade, towers, domes, entrance, bridges, lake, waterfalls, and the entire surrounding kingdom landscape.
+- DO NOT show any interior rooms or indoor perspectives. Camera is strictly OUTSIDE.
+- Show the entire kingdom from ground to the highest spire, fully visible within the frame.
 
 A colossal legendary royal kingdom - the developer's exceptional estate, far greater than any other house in the world. At the center stands a monumental multi-story royal palace with tall gothic towers crowned with emerald green domes and golden spires. Massive cascading waterfalls flow down rocky cliffs into a crystal-clear internal lake that reflects the entire palace like a mirror. Ornate stone arch bridges with detailed masonry connect the palace's different sections. A vast surrounding garden filled with rare trees, colorful flowers, manicured hedges, decorative statues, and glowing lanterns. A magnificent fantasy airship with golden sails floats majestically in the sky above the kingdom. A grand stone stairway leads to the main entrance, flanked by royal guards and jewel-encrusted columns.
 
-Dramatic golden sunset lighting casting warm amber tones over the entire landscape. Volumetric light rays pierce through the golden clouds. Royal blue and gold banners flutter in the wind. Intricate stained glass windows glow with magical light. Polished white marble walls with gold veining. Emerald accents on every spire. The sky is a breathtaking blend of warm oranges, pinks and purples, with distant mountains visible on the horizon.
+Dramatic golden sunset lighting casting warm amber tones over the entire landscape. Volumetric light rays pierce through the golden clouds. Royal blue and gold banners WITHOUT ANY TEXT flutter in the wind. Intricate stained glass windows glow with magical light. Polished white marble walls with gold veining. Emerald accents on every spire. The sky is a breathtaking blend of warm oranges, pinks and purples, with distant mountains visible on the horizon.
+
+IDENTITY PRESERVATION:
+- Preserve the palace architecture, emerald domes, golden spires, and the overall kingdom layout.
+- Keep the color palette consistent: emerald green, gold, white marble, royal blue.
+
+NO TEXT RULES:
+- ABSOLUTELY NO text, letters, numbers, names, usernames, developer names, logos, symbols, or inscriptions of ANY kind on the walls, towers, banners, doors, ground, or anywhere in the scene.
+- All banners and flags must be purely decorative (patterns, colors, emblems) with NO writing.
+- The image must be completely clean of any writing or signage.
 
 Show the entire kingdom from an elevated cinematic three-quarter camera angle with the palace dominating the frame. Extremely sharp architectural details, balanced composition, premium professional rendering, 16:9 widescreen masterpiece. This is unmistakably the most magnificent estate in the entire Minecraft world - the developer's legendary kingdom.`;
 }
 
 // ═══════════════════════════════════════════════
-// 🖼️ توليد الصورة
+// 🖼️ توليد الصورة — Pollinations
 // ═══════════════════════════════════════════════
 async function generatePollinations(prompt, seed, isDev = false) {
     const width = parseInt(process.env.HOUSE_IMAGE_WIDTH) || 1280;
     const height = parseInt(process.env.HOUSE_IMAGE_HEIGHT) || 720;
     const model = process.env.HOUSE_MODEL || 'flux';
 
-    // Pollinations لا يدعم negative_prompt منفصلاً - نضيفه بنهاية البرومبت
-    const fullPrompt = `${prompt}\n\nAvoid: ${NEGATIVE_PROMPT}`;
+    const fullPrompt = `${prompt}\n\nStrictly avoid: ${NEGATIVE_PROMPT}`;
 
     const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=${width}&height=${height}&model=${model}&nologo=true&enhance=true&seed=${seed}&private=true`;
 
@@ -177,13 +206,16 @@ async function generatePollinations(prompt, seed, isDev = false) {
     return Buffer.from(res.data);
 }
 
+// ═══════════════════════════════════════════════
+// 🖼️ توليد الصورة — Together AI (أسرع وأدق)
+// ═══════════════════════════════════════════════
 async function generateTogether(prompt, seed) {
     if (!process.env.HOUSE_API_KEY) throw new Error('HOUSE_API_KEY مفقود');
 
     const res = await axios.post('https://api.together.xyz/v1/images/generations', {
         model: "black-forest-labs/FLUX.1-schnell-Free",
         prompt: prompt,
-        negative_prompt: NEGATIVE_PROMPT, // Together يدعم negative prompt منفصلاً
+        negative_prompt: NEGATIVE_PROMPT,
         width: parseInt(process.env.HOUSE_IMAGE_WIDTH) || 1280,
         height: parseInt(process.env.HOUSE_IMAGE_HEIGHT) || 720,
         steps: 4,
@@ -244,10 +276,10 @@ function saveCached(uid, hash, buffer) {
 // 🏠 توليد/جلب صورة المنزل
 // ═══════════════════════════════════════════════
 async function getHouseImage(uid, house, isDev = false) {
-    // 1) منزل المطور: صورة مرجعية إن وُجدت (أسرع وأجمل)
+    // 1) منزل المطور: صورة مرجعية إن وُجدت
     if (isDev && process.env.DEV_HOUSE_IMAGE_URL) {
         try {
-            const hash = hashOf('DEV_REFERENCE_V2');
+            const hash = hashOf('DEV_REFERENCE_V3');
             const cached = getCached('DEV', hash);
             if (cached) return { buffer: cached, cached: true };
 
