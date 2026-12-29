@@ -2,12 +2,12 @@ const axios = require('axios');
 
 module.exports.config = {
     name: 'ميرا', aliases: ['mira', 'ذكاء', 'ai'],
-    description: 'دردشة مع ميرا الذكية',
+    description: 'دردشة مع ميرا الذكية — نص أو صوت',
     usage: 'ميرا <سؤالك>', category: 'ai', cooldown: 3, adminOnly: false
 };
 
 // ═══════════════════════════════════════════════
-// 🔑 المفتاح: من متغير راندر GROQ_API_KEY فقط (لا تكتبه داخل الملف أبداً)
+// 🔑 المفتاح
 // ═══════════════════════════════════════════════
 const KEY = () => (process.env.GROQ_API_KEY || '').trim();
 const BASE = 'https://api.groq.com/openai/v1';
@@ -15,22 +15,69 @@ const MODELS = (process.env.MIRA_MODELS || 'openai/gpt-oss-120b,qwen/qwen3.6-27b
 const TZ = process.env.MIRA_TZ || 'Africa/Khartoum';
 
 // ═══════════════════════════════════════════════
-// 🧠 الذاكرة
+// 🎙️ وحدة الصوت (تُحمّل مرة واحدة)
+// ═══════════════════════════════════════════════
+let voiceModule = null;
+let voiceModuleTried = false;
+
+function getVoiceModule() {
+    if (voiceModuleTried) return voiceModule;
+    voiceModuleTried = true;
+    try {
+        const vc = require('./صوت.js');
+        if (vc && typeof vc.sendVoice === 'function' && typeof vc.getSettings === 'function') {
+            voiceModule = vc;
+            console.log('[ميرا] ✅ وحدة الصوت محمّلة');
+        }
+    } catch (e) {
+        console.log('[ميرا] ⚠️ صوت.js غير متوفر — ستعمل نص فقط:', e.message);
+    }
+    return voiceModule;
+}
+
+function isVoiceEnabled(threadID) {
+    const vc = getVoiceModule();
+    if (!vc) return false;
+    try {
+        const s = vc.getSettings(String(threadID));
+        return s && s.enabled === true;
+    } catch (e) { return false; }
+}
+
+// ═══════════════════════════════════════════════
+// 🧠 الذاكرة والتفاعل
 // ═══════════════════════════════════════════════
 const MEMORY_TURNS = 12;
 const MEMORY_TTL = 30 * 60 * 1000;
 const memory = new Map();
 const lastAuto = new Map();
-const burst = new Map();            // uid -> { n, at, muteUntil }
+const burst = new Map();
 const AUTO_GAP = 3000;
 const aiMessages = new Map();
 const AI_MSG_TTL = 60 * 60 * 1000;
+
+// ✨ تتبع التفاعل: تفاعل مرة واحدة فقط لكل مستخدم في الجلسة (10 دقائق)
+const reactedUsers = new Map(); // uid -> timestamp آخر تفاعل
+const REACTION_SESSION_TTL = 10 * 60 * 1000;
+
+function tryReact(api, event, uid) {
+    const now = Date.now();
+    const lastTime = reactedUsers.get(uid);
+    // أول رسالة في الجلسة؟ (أو مر أكثر من 10 دقائق) → تفاعل
+    if (!lastTime || (now - lastTime) > REACTION_SESSION_TTL) {
+        reactedUsers.set(uid, now);
+        try { api.setMessageReaction('💟', event.messageID, () => {}, true); } catch (e) {}
+        return true;
+    }
+    return false;
+}
 
 const gc = setInterval(() => {
     const now = Date.now();
     for (const [id, t] of aiMessages) if (now - t > AI_MSG_TTL) aiMessages.delete(id);
     for (const [k, v] of memory) if (now - v.at > MEMORY_TTL) memory.delete(k);
     for (const [k, v] of burst) if (now - v.at > 5 * 60 * 1000 && now > v.muteUntil) burst.delete(k);
+    for (const [k, t] of reactedUsers) if (now - t > REACTION_SESSION_TTL * 3) reactedUsers.delete(k);
 }, 5 * 60 * 1000);
 if (gc.unref) gc.unref();
 
@@ -93,10 +140,31 @@ function remember(key, role, content) {
     memory.set(key, m);
 }
 
-const sendReply = (api, text, threadID, replyTo) => new Promise(resolve => {
-    try { api.sendMessage(text, String(threadID), (err, info) => resolve({ err: err || null, info }), replyTo); }
-    catch (e) { resolve({ err: e, info: null }); }
-});
+// ✨ sendReply معدّل: يجرب الصوت أولاً، ثم النص
+const sendReply = async (api, text, threadID, replyTo) => {
+    // 🎙️ محاولة إرسال صوتي إذا كان مفعل
+    try {
+        const vc = getVoiceModule();
+        if (vc && isVoiceEnabled(threadID)) {
+            const sentAsVoice = await vc.sendVoice(api, { threadID, messageID: replyTo }, text, threadID, replyTo);
+            if (sentAsVoice) {
+                console.log('[ميرا] 🎙️ أُرسلت كصوت');
+                return { err: null, info: null, voice: true };
+            }
+        }
+    } catch (e) {
+        console.log('[ميرا] صوت فشل، سيُرسل نص:', e.message);
+    }
+
+    // 📝 إرسال نصي عادي
+    return new Promise(resolve => {
+        try {
+            api.sendMessage(text, String(threadID), (err, info) => resolve({ err: err || null, info }), replyTo);
+        } catch (e) {
+            resolve({ err: e, info: null });
+        }
+    });
+};
 
 function dateNote() {
     try {
@@ -115,17 +183,15 @@ function timeNote() {
     } catch (e) { return ''; }
 }
 
-// كلام بلا معنى: نردّ عليه محلياً بحزم دون استهلاك الذكاء الاصطناعي
 const FIRM = ['؟', 'قول شي مفيد.', 'وبعدين؟', 'كمّل، أنا أسمعك… لو في كلام.', 'ما فهمت وما أظنك فاهم برضو 😐', 'اكتب جملة كاملة يا بطل.'];
 function isNoise(q) {
     const s = String(q || '').replace(/[\s.,!?؟،:;"'()\-_*~]+/g, '');
     if (s.length < 2) return true;
-    if (/^(.)\1{5,}$/u.test(s)) return true;                  // حرف واحد مكرر
-    if (!/[\p{L}\p{N}]/u.test(s)) return true;                // رموز وإيموجي فقط
+    if (/^(.)\1{5,}$/u.test(s)) return true;
+    if (!/[\p{L}\p{N}]/u.test(s)) return true;
     return false;
 }
 
-// سبام متواصل من نفس الشخص: بعد 6 رسائل خلال 40 ثانية تتجاهله 60 ثانية بعد تنبيه واحد
 function spamState(uid) {
     const now = Date.now();
     const b = burst.get(uid) || { n: 0, at: now, muteUntil: 0 };
@@ -144,7 +210,7 @@ const clean = t => String(t || '')
     .trim();
 
 // ═══════════════════════════════════════════════
-// 🌐 البحث في الإنترنت (نماذج groq/compound فيها بحث مدمج) — لإجابات حديثة وصحيحة
+// 🌐 البحث في الإنترنت
 // ═══════════════════════════════════════════════
 const SEARCH_ON = process.env.MIRA_SEARCH !== '0';
 const SEARCH_MODEL = (process.env.MIRA_SEARCH_MODEL || 'groq/compound-mini').trim();
@@ -152,7 +218,6 @@ const NEEDS_FRESH = /(اخر|آخر|جديد|حالي|حاليا|حالياً|ا
 const NO_SEARCH = /^(هلا|مرحبا|اهلا|أهلا|سلام|كيفك|شلونك|شخبارك|صباح|مساء|تصبح|شكرا|شكراً|ههه|هههه|لول|اوكي|تمام|باي)/i;
 const wantsSearch = (q) => SEARCH_ON && q.length >= 6 && !NO_SEARCH.test(q) && NEEDS_FRESH.test(q);
 
-// نترك إيموجي واحد على الأكثر وفي ثلث الردود تقريباً
 const EMOJI_RE = /(?:\p{Extended_Pictographic}[️\u{1F3FB}-\u{1F3FF}]*(?:‍\p{Extended_Pictographic}[️\u{1F3FB}-\u{1F3FF}]*)*)/gu;
 function limitEmoji(t, rnd = Math.random) {
     const found = String(t).match(EMOJI_RE) || [];
@@ -178,13 +243,13 @@ async function askAI(question, ctx) {
     const extra = [`تاريخ اليوم: ${dateNote()}`, `الوقت الآن: ${timeNote()}`];
     if (ctx.name) extra.push(`اسم المتحدث: ${ctx.name}`);
     if (ctx.repliedTo) extra.push(`هو يرد على رسالة تقول: «${String(ctx.repliedTo).slice(0, 300)}»`);
-    if (ctx.voice) extra.push('رسالته وصلتك كتسجيل صوتي وردك سيُنطق بصوتك. اجعل الرد جملة أو جملتين قصيرتين كلام عفوي، بدون إيموجي أو رموز أو قوائم أو روابط.');
+    if (ctx.voice) extra.push('ردك سيُنطق بصوتك، فاجعله قصيراً: جملة إلى جملتين، بدون إيموجي أو رموز أو روابط أو تنسيق.');
     lines.push('[معلومات اللحظة]\n' + extra.join('\n'));
 
     const history = (memory.get(ctx.memKey) || { msgs: [] }).msgs;
     const messages = [{ role: 'system', content: lines.join('\n\n') }, ...history, { role: 'user', content: question }];
 
-    // 1) سؤال يحتاج معلومة حديثة: نجرب نموذج البحث أولاً
+    // 1) بحث (إذا لزم)
     if (wantsSearch(question)) {
         try {
             const sysMsg = lines.join('\n\n') + '\n\n[معلومات من الإنترنت]\nلديك أداة بحث. ابحثي عن المعلومة الحديثة قبل الإجابة، وأجيبي بما وجدتِه فقط، بأسلوب ميرا القصير، بلا روابط ولا مصادر ولا تنسيق.';
@@ -201,10 +266,11 @@ async function askAI(question, ctx) {
                 return { success: true, text: answer, searched: true };
             }
         } catch (e) {
-            console.log(`[ميرا] ⚠️ فشل البحث (${SEARCH_MODEL}):`, (e.response && e.response.data && e.response.data.error && e.response.data.error.message) || e.message, '— نكمل بدون بحث');
+            console.log(`[ميرا] ⚠️ فشل البحث (${SEARCH_MODEL}):`, (e.response && e.response.data && e.response.data.error && e.response.data.error.message) || e.message);
         }
     }
 
+    // 2) النماذج العادية
     for (const model of MODELS) {
         const body = { model, messages, temperature: 0.8, max_tokens: ctx.voice ? 200 : 700, presence_penalty: 0.5, frequency_penalty: 0.3 };
         if (/gpt-oss/i.test(model)) body.reasoning_effort = 'low';
@@ -221,11 +287,11 @@ async function askAI(question, ctx) {
                     remember(ctx.memKey, 'assistant', answer);
                     return { success: true, text: answer };
                 }
-                break;                                                      // رد فارغ: النموذج التالي
+                break;
             } catch (e) {
                 const st = e.response && e.response.status;
-                console.log(`[ميرا] ⚠️ فشل النموذج ${model}${st ? ' (' + st + ')' : ''}:`, (e.response && e.response.data && e.response.data.error && e.response.data.error.message) || e.message);
-                if (st === 400 && attempt === 0) {                          // بعض النماذج لا تقبل بعض الخيارات: نعيد بدونها
+                console.log(`[ميرا] ⚠️ فشل ${model}${st ? ' (' + st + ')' : ''}:`, (e.response && e.response.data && e.response.data.error && e.response.data.error.message) || e.message);
+                if (st === 400 && attempt === 0) {
                     delete body.presence_penalty; delete body.frequency_penalty; delete body.reasoning_effort;
                     continue;
                 }
@@ -237,36 +303,62 @@ async function askAI(question, ctx) {
 }
 
 async function nameOf(api, helpers, uid) {
-    try { if (helpers && helpers.getName) { const n = await helpers.getName(api, String(uid)); if (n && !/^مستخدم \d{4}$/.test(n)) return String(n).slice(0, 30); } } catch (e) { /* تجاهل */ }
+    try {
+        if (helpers && helpers.getName) {
+            const n = await helpers.getName(api, String(uid));
+            if (n && !/^مستخدم \d{4}$/.test(n)) return String(n).slice(0, 30);
+        }
+    } catch (e) { /* تجاهل */ }
     return '';
 }
 
 async function respond({ api, event, helpers, cfg }, question) {
     const uid = String(event.senderID);
     const isDev = !!(cfg && cfg.isAdmin && cfg.isAdmin(uid));
-    try { api.setMessageReaction('💟', event.messageID, () => {}, true); } catch (e) { /* تجاهل */ }
 
+    // 🚫 فحص السبام قبل أي شيء
     if (!isDev) {
         const sp = spamState(uid);
         if (sp === 'muted') return true;
-        if (sp === 'warn') { await sendReply(api, 'خلصت طاقتي عليك، استريح دقيقة 😒', event.threadID, event.messageID); return true; }
+        if (sp === 'warn') {
+            await sendReply(api, 'خلصت طاقتي عليك، استريح دقيقة 😒', event.threadID, event.messageID);
+            return true;
+        }
     }
+
+    // 🚫 فحص الكلام الفارغ
     if (isNoise(question)) {
         await sendReply(api, FIRM[Math.floor(Math.random() * FIRM.length)], event.threadID, event.messageID);
         return true;
     }
-    if (typeof api.sendTypingIndicator === 'function') { try { api.sendTypingIndicator(event.threadID); } catch (e) { /* تجاهل */ } }
+
+    // ✨ تفاعل مرة واحدة فقط لكل جلسة
+    tryReact(api, event, uid);
+
+    if (typeof api.sendTypingIndicator === 'function') {
+        try { api.sendTypingIndicator(event.threadID); } catch (e) { /* تجاهل */ }
+    }
 
     const ctx = {
         isDev,
         memKey: `${event.threadID}:${uid}`,
         name: isDev ? '' : await nameOf(api, helpers, uid),
-        repliedTo: event.type === 'message_reply' && event.messageReply && !aiMessages.has(String(event.messageReply.messageID)) ? event.messageReply.body : ''
+        repliedTo: event.type === 'message_reply' && event.messageReply && !aiMessages.has(String(event.messageReply.messageID)) ? event.messageReply.body : '',
+        voice: isVoiceEnabled(event.threadID) // 🎙️ وضع الصوت
     };
+
     const result = await askAI(question, ctx);
-    if (!result.success) { await sendReply(api, `❌ ${result.error}`, event.threadID, event.messageID); return true; }
+    if (!result.success) {
+        await sendReply(api, `❌ ${result.error}`, event.threadID, event.messageID);
+        return true;
+    }
+
     const sent = await sendReply(api, result.text, event.threadID, event.messageID);
-    if (sent.info && sent.info.messageID) aiMessages.set(String(sent.info.messageID), Date.now());
+
+    // لا نحفظ messageID إذا كانت رسالة صوتية (لا معنى للرد عليها نصاً كرسالة)
+    if (sent.info && sent.info.messageID && !sent.voice) {
+        aiMessages.set(String(sent.info.messageID), Date.now());
+    }
     return true;
 }
 
@@ -274,8 +366,10 @@ async function respond({ api, event, helpers, cfg }, question) {
 module.exports.run = async (ctx) => {
     const { api, event, args } = ctx;
     const question = (args || []).join(' ').trim();
+
     if (!question) {
-        try { api.setMessageReaction('💟', event.messageID, () => {}, true); } catch (e) { /* تجاهل */ }
+        // ✨ تفاعل مرة واحدة فقط
+        tryReact(api, event, String(event.senderID));
         return sendReply(api, 'قول كلامك بعد ميرا ي بطيخ ؛-؛', event.threadID, event.messageID);
     }
     return respond(ctx, question);
@@ -287,19 +381,25 @@ module.exports.onMessage = async (ctx) => {
     const text = String(event.body || '').trim();
     if (!text) return false;
 
+    // كلمة ميرا فقط
     if (text === 'ميرا' || text === 'mira' || text === '.ميرا') {
-        try { api.setMessageReaction('💟', event.messageID, () => {}, true); } catch (e) { /* تجاهل */ }
+        // ✨ تفاعل مرة واحدة فقط
+        tryReact(api, event, String(event.senderID));
         await sendReply(api, 'قول كلامك بعد ميرا ي بطيخ ؛-؛', event.threadID, event.messageID);
         return true;
     }
 
     let question = null;
+
+    // «ميرا + سؤال»
     const m = /^ميرا\s+([\s\S]+)/i.exec(text);
     if (m) question = m[1].trim();
+    // الرد على رسالة من ميرا
     else if (event.type === 'message_reply' && event.messageReply && event.messageReply.messageID) {
         const id = String(event.messageReply.messageID);
         if (aiMessages.has(id)) { question = text; aiMessages.set(id, Date.now()); }
     }
+
     if (!question) return false;
 
     const uid = String(event.senderID), now = Date.now();
@@ -308,4 +408,4 @@ module.exports.onMessage = async (ctx) => {
     return respond(ctx, question);
 };
 
-module.exports._test = { isNoise, clean, askAI, spamState, memory, limitEmoji, wantsSearch, stripLinks, dateNote };
+module.exports._test = { isNoise, clean, askAI, spamState, memory, limitEmoji, wantsSearch, stripLinks, dateNote, tryReact };
