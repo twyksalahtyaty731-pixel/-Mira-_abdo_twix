@@ -1,175 +1,289 @@
-const axios = require("axios");
-const fs = require("fs-extra");
-const os = require("os");
-const path = require("path");
+const fs = require('fs-extra');
+const path = require('path');
+const os = require('os');
 
-const base = "https://www.myinstants.com";
-const headers = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept": "application/json,text/html,*/*",
-    "Accept-Language": "en-US,en;q=0.9"
+// ═══════════════════════════════════════════════
+// 🗂️ المسارات
+// ═══════════════════════════════════════════════
+const DB_DIR = path.join(__dirname, '..', '..', 'Heba_DB');
+const DB_FILE = path.join(DB_DIR, 'voice_chat.json');
+
+fs.ensureDirSync(DB_DIR);
+
+// ═══════════════════════════════════════════════
+// 🎙️ الأصوات المتاحة (3 presets)
+// ═══════════════════════════════════════════════
+const VOICE_PRESETS = {
+    1: {
+        name: "ميرا العادية",
+        emoji: "🎙️",
+        voice: "ar-EG-SalmaNeural",
+        lang: "ar-EG",
+        rate: "+0%",
+        pitch: "+0Hz",
+        description: "صوت مصري طبيعي وواضح"
+    },
+    2: {
+        name: "ميرا الدلوعة",
+        emoji: "🎀",
+        voice: "ar-EG-SalmaNeural",
+        lang: "ar-EG",
+        rate: "+5%",
+        pitch: "+20Hz",
+        description: "صوت مصري دلوعة وحيوية"
+    },
+    3: {
+        name: "ميرا الناعمة",
+        emoji: "🌸",
+        voice: "ar-SY-AmanyNeural",
+        lang: "ar-SY",
+        rate: "-5%",
+        pitch: "+10Hz",
+        description: "صوت سورية ناعمة وهادئة"
+    }
 };
 
 // ═══════════════════════════════════════════════
-// 🎭 قاعدة الشخصيات
+// 💾 قاعدة البيانات
 // ═══════════════════════════════════════════════
-const NAMES = {
-    "ناروتو": "naruto", "ساسكي": "sasuke", "ساكورا": "sakura", "كاكاشي": "kakashi",
-    "ميناتو": "minato", "ايتاشي": "itachi", "مادارا": "madara", "اوبيتو": "obito",
-    "جيرايا": "jiraiya", "هيناتا": "hinata", "غارا": "gaara", "جارا": "gaara",
-    "بين": "pain naruto", "اوروتشيمارو": "orochimaru",
-    "غوجو": "gojo", "جوجو": "gojo", "سوكونا": "sukuna", "ايتادوري": "itadori",
-    "يوجي": "yuji", "ميغومي": "megumi", "نوبارا": "nobara", "توجي": "toji",
-    "غيتو": "geto", "نانامي": "nanami", "تودو": "todo",
-    "لوفي": "luffy", "زورو": "zoro", "سانجي": "sanji", "نامي": "nami",
-    "ايس": "ace", "شانكس": "shanks", "لو": "trafalgar law", "تشوبر": "chopper", "بروك": "brook",
-    "غوكو": "goku", "جوكو": "goku", "فيجيتا": "vegeta", "غوهان": "gohan", "فريزا": "frieza",
-    "ايرين": "eren", "ليفاي": "levi", "ميكاسا": "mikasa", "ارمين": "armin",
-    "تانجيرو": "tanjiro", "نيزوكو": "nezuko", "زينيتسو": "zenitsu", "اينوسكي": "inosuke",
-    "رينغوكو": "rengoku", "موزان": "muzan", "اكازا": "akaza",
-    "ايتشيغو": "ichigo", "ايزن": "aizen",
-    "لايت": "light yagami", "ريوك": "ryuk",
-    "غون": "gon", "كيلوا": "killua", "هيسوكا": "hisoka", "كورابيكا": "kurapika",
-    "سايتاما": "saitama", "ديكو": "deku", "باكوغو": "bakugo",
-    "اولمايت": "all might", "تودوروكي": "todoroki",
-    "جوتارو": "jotaro", "ديو": "dio",
-    "ادوارد": "edward elric", "لولوش": "lelouch",
-    "انيا": "anya", "لـويد": "loid", "لـويـد": "loid", "يور": "yor",
-    "دينجي": "denji", "ماكيما": "makima", "باور": "power", "اكي": "aki",
-    "غينتوكي": "gintoki", "كاغورا": "kagura",
-    "موب": "mob", "ريغن": "reigen",
-    "سوبارو": "subaru", "ريم": "rem", "اميليا": "emilia",
-    "ميغومين": "megumin", "كازوما": "kazuma", "اكوا": "aqua", "دارك": "darkness",
-    "فيرن": "fern", "فيرين": "frieren", "ستارك": "stark", "هيميل": "himmel",
-    "ثورفين": "thorfinn", "اشيلاد": "askeladd",
-    "كانيكي": "kaneki", "توكا": "touka",
-    "قاتس": "guts", "غريفيث": "griffith",
-    "سبايك": "spike", "ميروم": "meruem", "كرولو": "chrollo", "نيتيرو": "netero"
-};
+function loadDB() {
+    try { return JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); }
+    catch (e) { return {}; }
+}
 
-module.exports.config = {
-    name: "مقطع",
-    aliases: ["anime_sound", "انمي_صوت", "صوت_انمي", "sound"],
-    description: "يرسل مقطعاً صوتياً لشخصية أنمي",
-    usage: "مقطع <اسم الشخصية>",
-    category: "media",
-    cooldown: 5,
-    adminOnly: false
-};
+function saveDB(db) {
+    fs.ensureDirSync(DB_DIR);
+    fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+}
 
-// ═══════════════════════════════════════════════
-// 🔍 البحث (طريقة 1: JSON API)
-// ═══════════════════════════════════════════════
-async function searchAPI(query) {
-    const res = await axios.get(`${base}/api/v1/instants/`, {
-        params: { name: query, page: 1 },
-        headers,
-        timeout: 10000
-    });
-    const data = res.data || {};
-    if (!Array.isArray(data.results)) return [];
-    return data.results.slice(0, 8).map(r => ({
-        name: r.name || "sound",
-        url: r.sound ? (r.sound.startsWith("http") ? r.sound : base + r.sound) : null
-    })).filter(r => r.url);
+function getSettings(threadID) {
+    const db = loadDB();
+    return db[String(threadID)] || { enabled: false, voice: 1 };
+}
+
+function saveSettings(threadID, settings) {
+    const db = loadDB();
+    db[String(threadID)] = settings;
+    saveDB(db);
 }
 
 // ═══════════════════════════════════════════════
-// 🔍 البحث (طريقة 2: Regex Fallback)
+// 🧹 تنظيف النص من الرموز
 // ═══════════════════════════════════════════════
-async function searchScrape(query) {
-    const url = `${base}/search/?name=${encodeURIComponent(query)}`;
-    const { data } = await axios.get(url, { headers, timeout: 10000 });
-    const html = String(data || "");
-    const results = [];
-    const seen = new Set();
+function cleanText(text) {
+    return String(text || '')
+        .replace(/https?:\/\/\S+/g, ' ')
+        .replace(/[*_`#>~|•▪️\[\](){}]/g, ' ')
+        .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 500);
+}
 
-    const regex = /play\s*\(\s*['"]([^'"]+\.(?:mp3|wav|ogg))['"]/gi;
-    let m;
-    while ((m = regex.exec(html)) !== null && results.length < 8) {
-        const raw = m[1];
-        const fullUrl = raw.startsWith("http") ? raw : base + raw;
-        if (seen.has(fullUrl)) continue;
-        seen.add(fullUrl);
+// ═══════════════════════════════════════════════
+// 🎙️ توليد الصوت
+// ═══════════════════════════════════════════════
+async function generateVoice(text, preset) {
+    const { EdgeTTS } = require('node-edge-tts');
+    const out = path.join(os.tmpdir(), `vc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp3`);
 
-        const before = html.slice(Math.max(0, m.index - 500), m.index);
-        const nameMatch = before.match(/<a[^>]*class="[^"]*instant-link[^"]*"[^>]*>([^<]+)<\/a>/i)
-                       || before.match(/<a[^>]*href="\/instant\/[^"]*"[^>]*>([^<]+)<\/a>/i);
-        const name = nameMatch ? nameMatch[1].trim() : "sound";
-        results.push({ name, url: fullUrl });
+    // المحاولة الأولى: مع rate + pitch
+    try {
+        const tts = new EdgeTTS({
+            voice: preset.voice,
+            lang: preset.lang,
+            outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
+            rate: preset.rate,
+            pitch: preset.pitch,
+            timeout: 30000
+        });
+        await tts.ttsPromise(text, out);
+
+        if (fs.existsSync(out) && fs.statSync(out).size > 500) {
+            return out;
+        }
+    } catch (e) {
+        console.log('[صوت] فشل مع rate/pitch، محاولة بدونهم:', e.message);
     }
 
-    return results;
+    // المحاولة الثانية: بدون rate/pitch (احتياطي)
+    try {
+        const tts = new EdgeTTS({
+            voice: preset.voice,
+            lang: preset.lang,
+            outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
+            timeout: 30000
+        });
+        await tts.ttsPromise(text, out);
+
+        if (fs.existsSync(out) && fs.statSync(out).size > 500) {
+            return out;
+        }
+    } catch (e) {
+        console.log('[صوت] فشل احتياطي أيضاً:', e.message);
+    }
+
+    throw new Error('تعذر توليد الصوت');
+}
+
+// ═══════════════════════════════════════════════
+// 🎯 الدالة الرئيسية — يستدعيها ميرا.js
+// ═══════════════════════════════════════════════
+async function sendVoice(api, event, text, threadID, replyTo) {
+    const settings = getSettings(threadID);
+    if (!settings.enabled) return false;
+
+    const preset = VOICE_PRESETS[settings.voice] || VOICE_PRESETS[1];
+    const clean = cleanText(text);
+    if (!clean) return false;
+
+    let audioPath = null;
+    try {
+        audioPath = await generateVoice(clean, preset);
+
+        await new Promise(resolve => {
+            api.sendMessage(
+                { attachment: fs.createReadStream(audioPath) },
+                String(threadID),
+                () => {
+                    fs.unlink(audioPath, () => {});
+                    resolve();
+                },
+                replyTo
+            );
+        });
+
+        return true;
+    } catch (e) {
+        console.error('[صوت] فشل:', e.message);
+        if (audioPath && fs.existsSync(audioPath)) {
+            fs.unlink(audioPath, () => {});
+        }
+        return false;
+    }
 }
 
 // ═══════════════════════════════════════════════
 // 🎮 الأمر
 // ═══════════════════════════════════════════════
-module.exports.run = async ({ api, event, args, helpers }) => {
-    const reply = t => helpers.reply(api, event, t);
-
-    const query = args.join(" ").trim();
-    if (!query) {
-        return reply(
-            "⚠️ اكتب اسم الشخصية\n" +
-            "مثال: .مقطع ناروتو\n" +
-            "أو: .مقطع غوجو"
-        );
-    }
-
-    const key = query.toLowerCase().trim();
-    const searchTerm = NAMES[key] || NAMES[query] || query;
-
-    let results = [];
-    try {
-        results = await searchAPI(searchTerm);
-    } catch (e) {
-        console.log("[مقطع] API فشل، جرب scrape:", e.message);
-    }
-
-    if (!results.length) {
-        try {
-            results = await searchScrape(searchTerm);
-        } catch (e) {
-            console.error("[مقطع] scrape فشل:", e.message);
-            return reply(`❌ فشل البحث: ${e.message}`);
-        }
-    }
-
-    if (!results.length) {
-        return reply(
-            `❌ لم أجد مقطعاً لـ «${query}»\n` +
-            `جرب أسماء مثل: ناروتو، غوجو، لوفي، ساسكي`
-        );
-    }
-
-    const pick = results[Math.floor(Math.random() * results.length)];
-
-    try {
-        const res = await axios.get(pick.url, {
-            responseType: "arraybuffer",
-            timeout: 20000,
-            headers: { "User-Agent": headers["User-Agent"] },
-            maxContentLength: 10 * 1024 * 1024
-        });
-        const buf = Buffer.from(res.data);
-        if (buf.length < 500) return reply("❌ الملف صغير جداً أو تالف.");
-
-        const file = path.join(os.tmpdir(), `anime_${Date.now()}.mp3`);
-        fs.writeFileSync(file, buf);
-
-        await new Promise(resolve => {
-            api.sendMessage({
-                body: `🔊 ${pick.name}\n🎭 ${query}`,
-                attachment: fs.createReadStream(file)
-            }, event.threadID, () => {
-                fs.unlink(file, () => {});
-                resolve();
-            }, event.messageID);
-        });
-
-    } catch (e) {
-        console.error("[مقطع] تحميل فشل:", e.message);
-        return reply(`❌ فشل التحميل: ${e.message}`);
-    }
+module.exports.config = {
+    name: 'صوت',
+    aliases: ['voice', 'دردشة_صوتية'],
+    description: 'دردشة صوتية مع ميرا — كل رسالة ترد بصوت',
+    usage: 'صوت تفعيل | ايقاف | 1/2/3 | قائمة | حالة | تجربة',
+    category: 'ai',
+    cooldown: 3,
+    adminOnly: false
 };
+
+module.exports.run = async ({ api, event, args, helpers, cfg }) => {
+    const threadID = String(event.threadID);
+    const reply = t => helpers.reply(api, event, t);
+    const sub = (args[0] || '').toLowerCase();
+    const settings = getSettings(threadID);
+
+    // ─── الحالة ───
+    if (!sub || sub === 'حالة' || sub === 'status') {
+        const preset = VOICE_PRESETS[settings.voice] || VOICE_PRESETS[1];
+        return reply(
+            `🎙️ **الدردشة الصوتية**\n\n` +
+            `الحالة: ${settings.enabled ? '✅ مفعّلة' : '❌ متوقفة'}\n` +
+            `الصوت الحالي: ${preset.emoji} ${preset.name}\n` +
+            `الوصف: ${preset.description}\n\n` +
+            `**الأوامر:**\n` +
+            `• صوت تفعيل — تشغيل\n` +
+            `• صوت ايقاف — إيقاف\n` +
+            `• صوت 1/2/3 — تغيير الصوت\n` +
+            `• صوت قائمة — عرض الأصوات\n` +
+            `• صوت تجربة [رقم] — اختبار`
+        );
+    }
+
+    // ─── تفعيل ───
+    if (sub === 'تفعيل' || sub === 'on' || sub === 'شغل') {
+        settings.enabled = true;
+        saveSettings(threadID, settings);
+        const preset = VOICE_PRESETS[settings.voice] || VOICE_PRESETS[1];
+        return reply(
+            `✅ **تم تفعيل الدردشة الصوتية!**\n\n` +
+            `${preset.emoji} الصوت: ${preset.name}\n` +
+            `📝 ${preset.description}\n\n` +
+            `من الآن، كل رد لميرا سيكون بصوت!\n` +
+            `⚠️ التوليد يستغرق 2-5 ثوانٍ لكل رسالة.`
+        );
+    }
+
+    // ─── إيقاف ───
+    if (sub === 'ايقاف' || sub === 'إيقاف' || sub === 'off' || sub === 'اطفي') {
+        settings.enabled = false;
+        saveSettings(threadID, settings);
+        return reply(`🔇 تم إيقاف الدردشة الصوتية.\nميرا سترد بالنص فقط من الآن.`);
+    }
+
+    // ─── قائمة ───
+    if (sub === 'قائمة' || sub === 'list') {
+        const lines = Object.entries(VOICE_PRESETS).map(([k, v]) =>
+            `${v.emoji} **صوت ${k}** — ${v.name}\n   ${v.description}`
+        ).join('\n\n');
+        return reply(
+            `🎙️ **الأصوات المتاحة**\n\n${lines}\n\n` +
+            `💡 غيّر بـ: صوت 1 / 2 / 3\n` +
+            `🧪 جرّب بـ: صوت تجربة`
+        );
+    }
+
+    // ─── تجربة ───
+    if (sub === 'تجربة' || sub === 'test') {
+        const testNum = args[1] ? parseInt(args[1]) : settings.voice;
+        const preset = VOICE_PRESETS[testNum] || VOICE_PRESETS[settings.voice] || VOICE_PRESETS[1];
+
+        const waitId = await new Promise(r => {
+            api.sendMessage(
+                `🎙️ جاري توليد تجربة الصوت: ${preset.emoji} ${preset.name}...`,
+                threadID, (e, i) => r(i?.messageID || null), event.messageID
+            );
+        });
+
+        try {
+            const audioPath = await generateVoice("مرحباً، أنا ميرا، كيف يمكنني مساعدتك اليوم؟", preset);
+            if (waitId) { try { api.unsendMessage(waitId); } catch (e) {} }
+
+            await new Promise(r => {
+                api.sendMessage(
+                    { body: `${preset.emoji} ${preset.name}`, attachment: fs.createReadStream(audioPath) },
+                    threadID,
+                    () => { fs.unlink(audioPath, () => {}); r(); },
+                    event.messageID
+                );
+            });
+        } catch (e) {
+            if (waitId) { try { api.unsendMessage(waitId); } catch (e2) {} }
+            return reply(`❌ فشل التوليد: ${e.message}`);
+        }
+        return;
+    }
+
+    // ─── تغيير الصوت (1/2/3) ───
+    if (['1', '2', '3'].includes(sub)) {
+        const voiceNum = parseInt(sub);
+        if (!VOICE_PRESETS[voiceNum]) return reply('❌ رقم صوت غير صحيح');
+        settings.voice = voiceNum;
+        saveSettings(threadID, settings);
+        const preset = VOICE_PRESETS[voiceNum];
+        return reply(
+            `✅ تم تغيير الصوت إلى: ${preset.emoji} ${preset.name}\n\n` +
+            `${preset.description}\n\n` +
+            `💡 جرب: صوت تجربة`
+        );
+    }
+
+    return reply('❌ أمر غير معروف. اكتب: صوت حالة');
+};
+
+// ═══════════════════════════════════════════════
+// 📤 التصدير لـ ميرا.js
+// ═══════════════════════════════════════════════
+module.exports.sendVoice = sendVoice;
+module.exports.getSettings = getSettings;
+module.exports.VOICE_PRESETS = VOICE_PRESETS;
+module.exports.cleanText = cleanText;
